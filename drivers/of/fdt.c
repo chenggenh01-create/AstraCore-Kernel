@@ -151,6 +151,16 @@ static void populate_properties(const void *blob,
 		pp->name   = (char *)pname;
 		pp->length = sz;
 		pp->value  = (__be32 *)val;
+
+		/* The MT6833 bootloader omits the NUL when enabling the SCP. */
+		if (IS_ENABLED(CONFIG_ARCH_MEDIATEK) && sz == sizeof("okay") - 1 &&
+		    !strcmp(pname, "status") && !memcmp(val, "okay", sz) &&
+		    !fdt_node_check_compatible(blob, offset, "mediatek,scp") &&
+		    !fdt_node_check_compatible(blob, 0, "mediatek,MT6833")) {
+			pp->value = "okay";
+			pp->length = sizeof("okay");
+		}
+
 		*pprev     = pp;
 		pprev      = &pp->next;
 	}
