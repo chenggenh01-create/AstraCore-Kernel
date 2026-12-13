@@ -366,12 +366,15 @@ int mtk_gpufreq_register(struct mt_gpufreq_power_table_info *freqs, int num)
 }
 EXPORT_SYMBOL(mtk_gpufreq_register);
 */
-static int tscpu_bind
-(struct thermal_zone_device *thermal, struct thermal_cooling_device *cdev)
+static bool tscpu_bind(struct thermal_zone_device *thermal,
+		const struct thermal_trip *trip, struct thermal_cooling_device *cdev,
+		struct cooling_spec *spec)
 {
 	int table_val = 0;
 
 	if (!strcmp(cdev->type, g_bind0)) {
+		if (trip->priv)
+			return false;
 		table_val = 0;
 #if CFG_LVTS_DOMINATOR
 #if CFG_THERM_LVTS
@@ -382,6 +385,8 @@ static int tscpu_bind
 #endif
 		/* tscpu_dprintk("tscpu_bind %s\n", cdev->type); */
 	} else if (!strcmp(cdev->type, g_bind1)) {
+		if ((unsigned long)trip->priv != 1)
+			return false;
 		table_val = 1;
 		/* only when a valid cooler is tried to bind here,
 		 * we set tc_mid_trip to trip_temp[1];
@@ -420,68 +425,10 @@ static int tscpu_bind
 		table_val = 9;
 		/* tscpu_dprintk("tscpu_bind %s\n", cdev->type); */
 	} else {
-		return 0;
+		return false;
 	}
 
-	if (mtk_thermal_zone_bind_cooling_device(thermal, table_val, cdev)) {
-		tscpu_warn("%s error binding cooling dev\n", __func__);
-		return -EINVAL;
-	}
-
-	tscpu_printk("%s binding OK, %d\n", __func__, table_val);
-	return 0;
-}
-
-static int tscpu_unbind
-(struct thermal_zone_device *thermal, struct thermal_cooling_device *cdev)
-{
-	int table_val = 0;
-
-	if (!strcmp(cdev->type, g_bind0)) {
-		table_val = 0;
-		/* tscpu_dprintk("tscpu_unbind %s\n", cdev->type); */
-	} else if (!strcmp(cdev->type, g_bind1)) {
-		table_val = 1;
-		/* only when a valid cooler is tried to bind here,
-		 * we set tc_mid_trip to trip_temp[1];
-		 */
-		tc_mid_trip = -275000;
-		/* tscpu_dprintk("tscpu_unbind %s\n", cdev->type); */
-	} else if (!strcmp(cdev->type, g_bind2)) {
-		table_val = 2;
-		/* tscpu_dprintk("tscpu_unbind %s\n", cdev->type); */
-	} else if (!strcmp(cdev->type, g_bind3)) {
-		table_val = 3;
-		/* tscpu_dprintk("tscpu_unbind %s\n", cdev->type); */
-	} else if (!strcmp(cdev->type, g_bind4)) {
-		table_val = 4;
-		/* tscpu_dprintk("tscpu_unbind %s\n", cdev->type); */
-	} else if (!strcmp(cdev->type, g_bind5)) {
-		table_val = 5;
-		/* tscpu_dprintk("tscpu_unbind %s\n", cdev->type); */
-	} else if (!strcmp(cdev->type, g_bind6)) {
-		table_val = 6;
-		/* tscpu_dprintk("tscpu_unbind %s\n", cdev->type); */
-	} else if (!strcmp(cdev->type, g_bind7)) {
-		table_val = 7;
-		/* tscpu_dprintk("tscpu_unbind %s\n", cdev->type); */
-	} else if (!strcmp(cdev->type, g_bind8)) {
-		table_val = 8;
-		/* tscpu_dprintk("tscpu_unbind %s\n", cdev->type); */
-	} else if (!strcmp(cdev->type, g_bind9)) {
-		table_val = 9;
-		/* tscpu_dprintk("tscpu_unbind %s\n", cdev->type); */
-	} else
-		return 0;
-
-
-	if (thermal_zone_unbind_cooling_device(thermal, table_val, cdev)) {
-		tscpu_warn("%s error unbinding cooling dev\n", __func__);
-		return -EINVAL;
-	}
-
-	tscpu_printk("%s unbinding OK\n", __func__);
-	return 0;
+	return table_val == (unsigned long)trip->priv;
 }
 
 
@@ -601,8 +548,7 @@ static int tscpu_get_temp
 
 /* bind callback functions to thermalzone */
 static struct thermal_zone_device_ops mtktscpu_dev_ops = {
-	.bind = tscpu_bind,
-	.unbind = tscpu_unbind,
+	.should_bind = tscpu_bind,
 	.get_temp = tscpu_get_temp,
 	.change_mode = tscpu_change_mode,
 	.get_crit_temp = tscpu_get_crit_temp,
@@ -1405,6 +1351,7 @@ static void tscpu_unregister_thermal(void)
 	tscpu_dprintk("%s\n", __func__);
 	if (thz_dev) {
 		mtk_thermal_zone_device_unregister(thz_dev);
+		tc_mid_trip = -275000;
 		thz_dev = NULL;
 	}
 

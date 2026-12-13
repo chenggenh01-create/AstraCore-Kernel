@@ -91,7 +91,7 @@ const int desc_to_ipi_type(struct irq_desc *desc)
 #else
  int desc_to_ipi_type(struct irq_desc *desc)
 {
-	return desc ? camellia_irq_to_ipi_type(irq_desc_get_irq(desc)) : -1;
+	return -1; /* No per-IRQ IPI index is exported on common. */
 }
 #endif
 

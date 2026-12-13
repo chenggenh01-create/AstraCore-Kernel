@@ -172,8 +172,9 @@ static int mtktscharger_get_temp(struct thermal_zone_device *thermal, int *t)
 	return 0;
 }
 
-static int mtktscharger_bind(
-struct thermal_zone_device *thermal, struct thermal_cooling_device *cdev)
+static bool mtktscharger_bind(struct thermal_zone_device *thermal,
+		const struct thermal_trip *trip, struct thermal_cooling_device *cdev,
+		struct cooling_spec *spec)
 {
 	int table_val = 0;
 
@@ -198,55 +199,9 @@ struct thermal_zone_device *thermal, struct thermal_cooling_device *cdev)
 	else if (!strcmp(cdev->type, g_bind9))
 		table_val = 9;
 	else
-		return 0;
+		return false;
 
-	if (mtk_thermal_zone_bind_cooling_device(thermal, table_val, cdev)) {
-		mtktscharger_dprintk("%s error binding %s\n", __func__,
-								cdev->type);
-		return -EINVAL;
-	}
-
-	mtktscharger_dprintk("%s binding %s at %d\n", __func__, cdev->type,
-								table_val);
-	return 0;
-}
-
-static int mtktscharger_unbind(struct thermal_zone_device *thermal,
-			    struct thermal_cooling_device *cdev)
-{
-	int table_val = 0;
-
-	if (!strcmp(cdev->type, g_bind0))
-		table_val = 0;
-	else if (!strcmp(cdev->type, g_bind1))
-		table_val = 1;
-	else if (!strcmp(cdev->type, g_bind2))
-		table_val = 2;
-	else if (!strcmp(cdev->type, g_bind3))
-		table_val = 3;
-	else if (!strcmp(cdev->type, g_bind4))
-		table_val = 4;
-	else if (!strcmp(cdev->type, g_bind5))
-		table_val = 5;
-	else if (!strcmp(cdev->type, g_bind6))
-		table_val = 6;
-	else if (!strcmp(cdev->type, g_bind7))
-		table_val = 7;
-	else if (!strcmp(cdev->type, g_bind8))
-		table_val = 8;
-	else if (!strcmp(cdev->type, g_bind9))
-		table_val = 9;
-	else
-		return 0;
-
-	if (thermal_zone_unbind_cooling_device(thermal, table_val, cdev)) {
-		mtktscharger_dprintk("%s error unbinding %s\n", __func__,
-								cdev->type);
-		return -EINVAL;
-	}
-
-	mtktscharger_dprintk("%s unbinding OK\n", __func__);
-	return 0;
+	return table_val == (unsigned long)trip->priv;
 }
 
 static int mtktscharger_change_mode(
@@ -265,8 +220,7 @@ struct thermal_zone_device *thermal, int *temperature)
 
 /* bind callback functions to thermalzone */
 static struct thermal_zone_device_ops mtktscharger_dev_ops = {
-	.bind = mtktscharger_bind,
-	.unbind = mtktscharger_unbind,
+	.should_bind = mtktscharger_bind,
 	.get_temp = mtktscharger_get_temp,
 	.change_mode = mtktscharger_change_mode,
 	.get_crit_temp = mtktscharger_get_crit_temp,

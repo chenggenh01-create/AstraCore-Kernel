@@ -17,6 +17,8 @@
 #include <linux/delay.h>
 #include <linux/dma-mapping.h>
 #include <linux/file.h>
+#include <linux/dma-buf.h>
+#include <linux/completion.h>
 #include <linux/fdtable.h>
 #include <linux/firmware.h>
 #include <linux/fs.h>
@@ -482,6 +484,90 @@ end:
 }
 EXPORT_SYMBOL_GPL(vcu_ipi_send);
 
+#ifndef VIDEO_USE_IOVA
+/*
+ * Only VPUD can publish or close an fd in its own files table. The sender
+ * holds vpud_file_mutex across the exchange, pinning the registration and
+ * serializing requests. The receiver must never acquire that mutex here.
+ */
+struct vcu_fd_request {
+	struct completion done;
+	struct dma_buf *buf;
+	unsigned int fd;
+	int result;
+};
+
+static DEFINE_MUTEX(vcu_fd_lock);
+static struct vcu_fd_request *vcu_pending;
+
+static int vcu_apply_fd(struct dma_buf *buf, unsigned int fd)
+{
+	int ret;
+
+	if (!buf) {
+		struct dma_buf *mapped = dma_buf_get(fd);
+
+		if (IS_ERR(mapped))
+			return PTR_ERR(mapped);
+		ret = close_fd(fd);
+		dma_buf_put(mapped);
+		return ret;
+	}
+
+	get_dma_buf(buf);
+	ret = dma_buf_fd(buf, O_CLOEXEC);
+	if (ret < 0)
+		dma_buf_put(buf);
+	return ret;
+}
+
+static bool vcu_fd_ready(struct mtk_vcu *vcu)
+{
+	return vcu == vcu_ptr && READ_ONCE(vcu_pending) &&
+		current->group_leader == READ_ONCE(vcud_task) &&
+		current->files == READ_ONCE(files);
+}
+
+static void vcu_service_fd(struct mtk_vcu *vcu)
+{
+	struct vcu_fd_request *req;
+
+	mutex_lock(&vcu_fd_lock);
+	if (vcu_fd_ready(vcu)) {
+		req = vcu_pending;
+		WRITE_ONCE(vcu_pending, NULL);
+		req->result = vcu_apply_fd(req->buf, req->fd);
+		complete(&req->done);
+	}
+	mutex_unlock(&vcu_fd_lock);
+}
+
+static int vcu_exchange_fd(struct dma_buf *buf, unsigned int fd)
+{
+	struct vcu_fd_request req = {
+		.buf = buf, .fd = fd, .result = -ETIMEDOUT,
+	};
+
+	lockdep_assert_held(&vpud_file_mutex);
+	if (current->group_leader == vcud_task && current->files == files)
+		return vcu_apply_fd(buf, fd);
+
+	init_completion(&req.done);
+	mutex_lock(&vcu_fd_lock);
+	WRITE_ONCE(vcu_pending, &req);
+	mutex_unlock(&vcu_fd_lock);
+	wake_up_all(&vcu_ptr->get_wq[VCU_VDEC]);
+	wake_up_all(&vcu_ptr->get_wq[VCU_VENC]);
+	wait_for_completion_timeout(&req.done, msecs_to_jiffies(1000));
+
+	/* Synchronize with a receiver racing timeout before leaving the stack. */
+	mutex_lock(&vcu_fd_lock);
+	WRITE_ONCE(vcu_pending, NULL);
+	mutex_unlock(&vcu_fd_lock);
+	return req.result;
+}
+#endif
+
 static int vcu_ipi_get(struct mtk_vcu *vcu, unsigned long arg)
 {
 	unsigned int i = 0;
@@ -505,8 +591,18 @@ static int vcu_ipi_get(struct mtk_vcu *vcu, unsigned long arg)
 	 * Different threads use differnet variables, e.g. ipi_done.
 	 */
 	atomic_set(&vcu->ipi_done[i], 1);
+#ifndef VIDEO_USE_IOVA
+	for (;;) {
+		ret = wait_event_freezable(vcu->get_wq[i],
+			atomic_read(&vcu->ipi_got[i]) || vcu_fd_ready(vcu));
+		if (ret || atomic_read(&vcu->ipi_got[i]))
+			break;
+		vcu_service_fd(vcu);
+	}
+#else
 	ret = wait_event_freezable(vcu->get_wq[i],
 				   atomic_read(&vcu->ipi_got[i]));
+#endif
 
 	if (ret != 0) {
 		pr_info("[VCU][%d][%d] wait event return %d @%s\n",
@@ -1783,7 +1879,7 @@ int get_mapped_fd(struct dma_buf *dmabuf)
 	}
 	vcu_put_sig_lock(flags);
 
-	target_fd = camellia_task_fd_install(task, dmabuf->file, O_CLOEXEC);
+	target_fd = vcu_exchange_fd(dmabuf, 0);
 	vcu_put_file_lock();
 	if (target_fd < 0)
 		return -EMFILE;
@@ -1822,7 +1918,9 @@ void close_mapped_fd(unsigned int target_fd)
 	}
 	vcu_put_sig_lock(flags);
 
-	camellia_task_close_fd(task, target_fd);
+	if (vcu_exchange_fd(NULL, target_fd) < 0)
+		pr_warn_ratelimited("VCU: VPUD failed to close DMA-BUF fd %u\n",
+				    target_fd);
 	vcu_put_file_lock();
 #endif
 }
@@ -2248,7 +2346,14 @@ static int mtk_vcu_suspend_notifier(struct notifier_block *nb,
 	return NOTIFY_DONE;
 }
 
-static const char stat_nam[] = "OOXX";
+static struct tracepoint *vcu_signal_tp;
+
+static void vcu_find_signal_tp(struct tracepoint *tp, void *unused)
+{
+	if (!strcmp(tp->name, "signal_generate"))
+		vcu_signal_tp = tp;
+}
+
 static void probe_death_signal(void *ignore, int sig, struct kernel_siginfo *info,
 		struct task_struct *task, int _group, int result)
 {
@@ -2561,10 +2666,16 @@ static int mtk_vcu_probe(struct platform_device *pdev)
 		goto err_device;
 	}
 
-	register_trace_signal_generate(probe_death_signal, NULL);
 	spin_lock_init(&vcu_ptr->vpud_sig_lock);
 	vcu_ptr->vpud_is_going_down = 0;
 
+	check_trace_callback_type_signal_generate(probe_death_signal);
+	for_each_kernel_tracepoint(vcu_find_signal_tp, NULL);
+	if (!vcu_signal_tp ||
+	    tracepoint_probe_register(vcu_signal_tp, probe_death_signal, NULL)) {
+		dev_warn(dev, "VPUD signal tracepoint unavailable\n");
+		vcu_signal_tp = NULL;
+	}
 	vcu_ptr->enable_vcu_dbg_log = 0;
 
 	dev_dbg(dev, "[VCU] initialization completed\n");
@@ -2606,6 +2717,11 @@ static void mtk_vcu_remove(struct platform_device *pdev)
 {
 	struct mtk_vcu *vcu = platform_get_drvdata(pdev);
 
+	if (vcu_signal_tp) {
+		tracepoint_probe_unregister(vcu_signal_tp, probe_death_signal, NULL);
+		tracepoint_synchronize_unregister();
+		vcu_signal_tp = NULL;
+	}
 	vcu_free_d_ext_mem(vcu);
 	if (vcu->is_open == true) {
 		filp_close(vcu->file, NULL);

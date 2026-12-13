@@ -160,6 +160,8 @@ def build_one(n, rel, p):
         opt += " -Wno-missing-prototypes -Wno-missing-declarations"
     if "/wlan/core/" in rel:
         args += ["MODULE_NAME=wlan_drv_gen4m_6833", "SEGMENT=SP"]
+    if rel.endswith("/gps/gps_stp"):
+        args += ["MODULE_NAME=gps_drv", "CONFIG_MTK_GPS_SUPPORT=y"]
     if "/bt/" in rel:
         args += ["BT_Drv=connac1x", "BT_PLATFORM=connac1x", "LOG_TAG=[BT_Drv][wmt]"]
     if "/fmradio/" in rel:

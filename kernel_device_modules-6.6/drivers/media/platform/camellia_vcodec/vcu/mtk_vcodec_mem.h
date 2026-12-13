@@ -76,6 +76,9 @@ struct vcu_pa_pages {
  * @map_buf_pa: store map pa and it's flag
  */
 struct mtk_vcu_queue {
+	/* Stable allocation metadata shared by coherent VCU buffers. */
+	struct vb2_queue alloc_queue;
+	struct vb2_buffer alloc_buffer;
 	void *vcu;
 	struct mutex mmap_lock;
 	struct device *dev;

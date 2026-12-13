@@ -3,6 +3,7 @@
  * Copyright (c) 2020 MediaTek Inc.
  */
 
+#include "camellia_hvdcp.h"
 #include <linux/atomic.h>
 #include <linux/delay.h>
 #include <linux/i2c.h>
@@ -2975,9 +2976,6 @@ static int mt6360_charger_get_property(struct power_supply *psy,
 	case POWER_SUPPLY_PROP_USB_TYPE:
 		val->intval = mci->psy_usb_type;
 		break;
-	case POWER_SUPPLY_PROP_QUICK_CHARGE_TYPE:
-		val->intval = mci->hvdcp;
-		break;
 	case POWER_SUPPLY_PROP_CURRENT_MAX:
 		if (mci->psy_desc.type == POWER_SUPPLY_TYPE_USB)
 			val->intval = 500000;
@@ -3047,13 +3045,36 @@ static int mt6360_charger_property_is_writeable(struct power_supply *psy,
 	}
 }
 
+bool mt6360_camellia_hvdcp(struct power_supply *psy)
+{
+	struct mt6360_chg_info *mci;
+
+	if (!psy || psy->desc->get_property != mt6360_charger_get_property)
+		return false;
+	mci = power_supply_get_drvdata(psy);
+	return READ_ONCE(mci->hvdcp);
+}
+EXPORT_SYMBOL_GPL(mt6360_camellia_hvdcp);
+
+static ssize_t quick_charge_type_show(struct device *dev,
+				      struct device_attribute *attr, char *buf)
+{
+	return sysfs_emit(buf, "%d\n", mt6360_camellia_hvdcp(dev_get_drvdata(dev)));
+}
+static DEVICE_ATTR_RO(quick_charge_type);
+
+static struct attribute *mt6360_camellia_attrs[] = {
+	&dev_attr_quick_charge_type.attr,
+	NULL,
+};
+ATTRIBUTE_GROUPS(mt6360_camellia);
+
 static enum power_supply_property mt6360_charger_properties[] = {
 	POWER_SUPPLY_PROP_STATUS,
 	POWER_SUPPLY_PROP_ONLINE,
 	POWER_SUPPLY_PROP_TYPE,
 	POWER_SUPPLY_PROP_USB_TYPE,
 	POWER_SUPPLY_PROP_CURRENT_MAX,
-	POWER_SUPPLY_PROP_QUICK_CHARGE_TYPE,
 };
 
 static const struct power_supply_desc mt6360_charger_desc = {
@@ -3334,6 +3355,7 @@ static int mt6360_pmu_chg_probe(struct platform_device *pdev)
 		&mt6360_charger_desc, sizeof(mci->psy_desc));
 	mci->psy_desc.name = pdata->chg_name;
 
+	charger_cfg.attr_grp = mt6360_camellia_groups;
 	charger_cfg.drv_data = mci;
 	charger_cfg.fwnode = dev_fwnode(&pdev->dev);
 	charger_cfg.supplied_to = mt6360_charger_supplied_to;

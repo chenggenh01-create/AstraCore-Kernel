@@ -31,6 +31,8 @@ struct mtk_vcu_queue *mtk_vcu_mem_init(struct device *dev,
 		return NULL;
 	}
 	INIT_LIST_HEAD(&vcu_queue->pa_pages.list);
+	vcu_queue->alloc_queue.dma_dir = DMA_BIDIRECTIONAL;
+	vcu_queue->alloc_buffer.vb2_queue = &vcu_queue->alloc_queue;
 	vcu_queue->mem_ops = &vb2_dma_contig_memops;
 	vcu_queue->dev = dev;
 	vcu_queue->cmdq_clt = cmdq_clt;
@@ -189,8 +191,9 @@ void *mtk_vcu_get_buffer(struct mtk_vcu_queue *vcu_queue,
 		return ERR_PTR(-EINVAL);
 	}
 	vcu_buffer = &vcu_queue->bufs[buffers];
-	vcu_buffer->mem_priv = vb2_dma_contig_alloc_owned(vcu_queue->dev,
-		mem_buff_data->len, DMA_BIDIRECTIONAL);
+	vcu_buffer->mem_priv = vcu_queue->mem_ops->alloc(
+		&vcu_queue->alloc_buffer, vcu_queue->dev,
+		PAGE_ALIGN(mem_buff_data->len));
 	vcu_buffer->size = mem_buff_data->len;
 	vcu_buffer->dbuf = NULL;
 	if (IS_ERR_OR_NULL(vcu_buffer->mem_priv)) {

@@ -23,6 +23,7 @@
 #include <linux/timer.h>
 #include <linux/notifier.h>
 #include <linux/of.h>
+#include <linux/of_platform.h>
 #include <linux/of_address.h>
 #include <linux/of_irq.h>
 #include <linux/of_fdt.h>
@@ -3375,10 +3376,49 @@ static struct notifier_block scp_semaphore_init_notifier = {
 /*
  * driver initialization entry point
  */
+/* LK writes "okay" without a NUL. An absent status also means enabled. */
+static int __init camellia_prepare_scp(void)
+{
+	struct device_node *np;
+	struct property *status;
+	struct platform_device *pdev;
+	int ret = 0;
+
+	if (!of_device_is_compatible(of_root, "mediatek,MT6833"))
+		return 0;
+	np = of_find_compatible_node(NULL, NULL, "mediatek,scp");
+	if (!np)
+		return -ENODEV;
+	status = of_find_property(np, "status", NULL);
+	if (!status || status->length != 4 || memcmp(status->value, "okay", 4))
+		goto out;
+
+	pdev = of_find_device_by_node(np);
+	if (pdev) {
+		put_device(&pdev->dev);
+		goto out;
+	}
+	ret = of_remove_property(np, status);
+	if (ret)
+		goto out;
+	if (!of_platform_device_create(np, NULL, NULL)) {
+		if (of_add_property(np, status))
+			pr_err("SCP: failed to restore LK status\n");
+		ret = -ENODEV;
+	}
+out:
+	of_node_put(np);
+	return ret;
+}
+
 static int __init scp_init(void)
 {
 	int ret = 0;
 	int i = 0;
+
+	ret = camellia_prepare_scp();
+	if (ret)
+		return ret;
 	scp_ipi_resume_dbg = false;
 	/* scp platform initialise */
 	pr_debug("[SCP2] %s begins\n", __func__);

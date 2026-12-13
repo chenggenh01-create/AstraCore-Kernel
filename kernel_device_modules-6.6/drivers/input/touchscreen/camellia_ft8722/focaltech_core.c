@@ -36,6 +36,7 @@
 #include <linux/of.h>
 #include <linux/of_device.h>
 #include <linux/of_gpio.h>
+#include <linux/gpio/consumer.h>
 #include <linux/of_irq.h>
 #include <linux/string.h>
 #include <linux/mtk_disp_notify.h>
@@ -1329,51 +1330,22 @@ static int fts_power_source_resume(struct fts_ts_data *ts_data)
 
 static int fts_gpio_configure(struct fts_ts_data *data)
 {
-	int ret = 0;
+	struct gpio_desc *irq, *reset;
 
-	FTS_FUNC_ENTER();
-	/* request irq gpio */
-	if (gpio_is_valid(data->pdata->irq_gpio)) {
-		ret = gpio_request(data->pdata->irq_gpio, "fts_irq_gpio");
-		if (ret) {
-			FTS_ERROR("[GPIO]irq gpio request failed");
-			goto err_irq_gpio_req;
-		}
+	/* Let gpiolib resolve shared lines through the consumer lookup. */
+	irq = devm_gpiod_get(data->dev, "focaltech,irq", GPIOD_IN);
+	if (IS_ERR(irq))
+		return dev_err_probe(data->dev, PTR_ERR(irq), "FTS IRQ GPIO request failed\n");
 
-		ret = gpio_direction_input(data->pdata->irq_gpio);
-		if (ret) {
-			FTS_ERROR("[GPIO]set_direction for irq gpio failed");
-			goto err_irq_gpio_dir;
-		}
-	}
+	reset = devm_gpiod_get(data->dev, "focaltech,reset", GPIOD_OUT_HIGH);
+	if (IS_ERR(reset))
+		return dev_err_probe(data->dev, PTR_ERR(reset), "FTS reset GPIO request failed\n");
 
-	/* request reset gpio */
-	if (gpio_is_valid(data->pdata->reset_gpio)) {
-		ret = gpio_request(data->pdata->reset_gpio, "fts_reset_gpio");
-		if (ret) {
-			FTS_ERROR("[GPIO]reset gpio request failed");
-			goto err_irq_gpio_dir;
-		}
-
-		ret = gpio_direction_output(data->pdata->reset_gpio, 1);
-		if (ret) {
-			FTS_ERROR("[GPIO]set_direction for reset gpio failed");
-			goto err_reset_gpio_dir;
-		}
-	}
-
-	FTS_FUNC_EXIT();
+	data->pdata->irq_gpio = desc_to_gpio(irq);
+	data->pdata->reset_gpio = desc_to_gpio(reset);
+	FTS_INFO("GPIO ready irq=%d reset=%d", data->pdata->irq_gpio,
+		 data->pdata->reset_gpio);
 	return 0;
-
-err_reset_gpio_dir:
-	if (gpio_is_valid(data->pdata->reset_gpio))
-		gpio_free(data->pdata->reset_gpio);
-err_irq_gpio_dir:
-	if (gpio_is_valid(data->pdata->irq_gpio))
-		gpio_free(data->pdata->irq_gpio);
-err_irq_gpio_req:
-	FTS_FUNC_EXIT();
-	return ret;
 }
 
 static int fts_get_dt_coords(struct device *dev, char *name,
@@ -1910,10 +1882,6 @@ err_irq_req:
 err_power_init:
 	fts_power_source_exit(ts_data);
 #endif
-	if (gpio_is_valid(ts_data->pdata->reset_gpio))
-		gpio_free(ts_data->pdata->reset_gpio);
-	if (gpio_is_valid(ts_data->pdata->irq_gpio))
-		gpio_free(ts_data->pdata->irq_gpio);
 err_gpio_config:
 	kfree_safe(ts_data->point_buf);
 	kfree_safe(ts_data->events);
@@ -2022,11 +1990,7 @@ static int fts_ts_remove_entry(struct fts_ts_data *ts_data)
 	unregister_early_suspend(&ts_data->early_suspend);
 #endif
 
-	if (gpio_is_valid(ts_data->pdata->reset_gpio))
-		gpio_free(ts_data->pdata->reset_gpio);
 
-	if (gpio_is_valid(ts_data->pdata->irq_gpio))
-		gpio_free(ts_data->pdata->irq_gpio);
 
 #if FTS_POWER_SOURCE_CUST_EN
 	fts_power_source_exit(ts_data);
@@ -2536,17 +2500,7 @@ static int fts_ts_probe(struct spi_device *spi)
 		FTS_ERROR("spi setup fail");
 		return ret;
 	}
-#ifdef CONFIG_TOUCHSCREEN_XIAOMI_TOUCHFEATURE
-	memset(&xiaomi_touch_interfaces, 0x00, sizeof(struct xiaomi_touch_interface));
-	xiaomi_touch_interfaces.palm_sensor_write = fts_palm_sensor_write;
-	xiaomi_touch_interfaces.setModeValue = fts_set_cur_value;
-	xiaomi_touch_interfaces.getModeValue = fts_get_mode_value;
-	xiaomi_touch_interfaces.getModeAll = fts_get_mode_all;
-	xiaomi_touch_interfaces.resetMode = fts_reset_mode;
-	xiaomi_touch_interfaces.getModeCurValue = fts_get_mode_cur_value;
-	xiaomitouch_register_modedata(&xiaomi_touch_interfaces);
-	fts_init_touchmode_data();
-#endif
+
 
 	/* malloc memory for global struct variable */
 	ts_data = (struct fts_ts_data *)kzalloc(sizeof(*ts_data), GFP_KERNEL);
@@ -2566,10 +2520,23 @@ static int fts_ts_probe(struct spi_device *spi)
 	ret = fts_ts_probe_entry(ts_data);
 	if (ret) {
 		FTS_ERROR("Touch Screen(SPI BUS) driver probe fail");
+		spi_set_drvdata(spi, NULL);
+		fts_data = NULL;
 		kfree_safe(ts_data);
 		return ret;
 	}
 
+#ifdef CONFIG_TOUCHSCREEN_XIAOMI_TOUCHFEATURE
+	memset(&xiaomi_touch_interfaces, 0x00, sizeof(struct xiaomi_touch_interface));
+	xiaomi_touch_interfaces.palm_sensor_write = fts_palm_sensor_write;
+	xiaomi_touch_interfaces.setModeValue = fts_set_cur_value;
+	xiaomi_touch_interfaces.getModeValue = fts_get_mode_value;
+	xiaomi_touch_interfaces.getModeAll = fts_get_mode_all;
+	xiaomi_touch_interfaces.resetMode = fts_reset_mode;
+	xiaomi_touch_interfaces.getModeCurValue = fts_get_mode_cur_value;
+	fts_init_touchmode_data();
+	xiaomitouch_register_modedata(&xiaomi_touch_interfaces);
+#endif
 	FTS_INFO("Touch Screen(SPI BUS) driver prboe successfully");
 	return 0;
 }

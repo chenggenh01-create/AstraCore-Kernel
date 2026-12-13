@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: GPL-2.0
+/dts-v1/;
+/plugin/;
+
+/* Only for LCM_name=dsi_panel_K19_36_02_0d_vdo. The alternative
+ * assemblies reuse the same GPIOs and are not concurrent consumers.
+ */
+&dsi0 {
+	panel1@0 { status = "disabled"; };
+	panel2@1 { status = "disabled"; };
+	panel3@2 { status = "disabled"; };
+	panel5@4 { status = "disabled"; };
+};
+&dsi_out { remote-endpoint = <&panel_in4>; };
+&spi4 {
+	novatek@0 { status = "disabled"; };
+};

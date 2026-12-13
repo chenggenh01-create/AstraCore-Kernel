@@ -1583,7 +1583,6 @@ static long aed_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 	int ret = 0;
 	int aee_mode_tmp = 0;
 	int aee_force_exp_tmp = 0;
-	int pid;
 	struct aee_siginfo aee_si;
 #if IS_ENABLED(CONFIG_MTK_AVOID_TRUNCATE_COREDUMP)
 	struct aee_thread_reg *tmp;
@@ -1941,56 +1940,8 @@ static long aed_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 	}
 #endif
 	case AEEIOCTL_CHECK_SUID_DUMPABLE:
-		pr_debug("%s: check suid dumpable ioctl\n", __func__);
-
-		if (copy_from_user(&pid, (void __user *)arg, sizeof(int))) {
-			ret = -EFAULT;
-			goto EXIT;
-		}
-
-		if (pid > 0) {
-			struct task_struct *task;
-			int dumpable = -1;
-
-			rcu_read_lock();
-			task = pid_task(
-					find_pid_ns(pid,
-						task_active_pid_ns(current)),
-					PIDTYPE_PID);
-			if (!task) {
-				pr_info("%s: process:%d task null\n",
-					__func__, pid);
-				rcu_read_unlock();
-				ret = -EINVAL;
-				goto EXIT;
-			}
-
-			task_lock(task);
-			if (!task->mm) {
-				pr_info("%s: process:%d task mm null\n",
-					__func__, pid);
-				task_unlock(task);
-				rcu_read_unlock();
-				ret = -EINVAL;
-				goto EXIT;
-			}
-
-			dumpable = task_exec_state_get_dumpable(task);
-			if (!dumpable) {
-				pr_info("%s: %d no need set dumpable\n",
-					__func__, pid);
-			} else {
-				pr_info("%s: get process:%d dumpable:%d\n",
-					__func__, pid, dumpable);
-			}
-			task_unlock(task);
-			rcu_read_unlock();
-		} else {
-			pr_info("%s: check suid dumpable ioctl pid invalid\n",
-				__func__);
-			ret = -EINVAL;
-		}
-
+		/* Common does not export the task exec-state query. */
+		ret = -EOPNOTSUPP;
 		break;
 	case AEEIOCTL_SET_FORECE_RED_SCREEN:
 		if (copy_from_user(

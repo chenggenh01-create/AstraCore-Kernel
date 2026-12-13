@@ -51,7 +51,10 @@
  
 --- a/kernel_device_modules-6.6/Kbuild
 +++ b/kernel_device_modules-6.6/Kbuild
-@@ -125,8 +125,5 @@
+@@ -122,11 +122,6 @@ obj-m += drivers/misc/camellia_stubs/
+ obj-m += drivers/misc/camellia_ion/
+ obj-m += drivers/misc/camellia_cpumaxfreq/
+-obj-m += sound/soc/mediatek/camellia_fs1815/
  
  obj-m += drivers/misc/camellia_backlight/
  
@@ -59,7 +62,22 @@
 -obj-m += drivers/input/touchscreen/camellia_ft8722/
 -obj-m += drivers/input/touchscreen/camellia_nt36672c/
  obj-m += drivers/input/fingerprint/camellia_goodix/
- obj-m += drivers/misc/mediatek/lens/camellia_main/
+-obj-m += drivers/misc/mediatek/lens/camellia_main/
+--- a/kernel_device_modules-6.6/drivers/misc/mediatek/lens/Makefile
++++ b/kernel_device_modules-6.6/drivers/misc/mediatek/lens/Makefile
+@@ -5,3 +5,4 @@
+ obj-y   += vcm/
+ obj-y   += ois/
+ obj-m   += tof/
++obj-m   += camellia_main/
+--- a/kernel_device_modules-6.6/sound/soc/mediatek/Makefile
++++ b/kernel_device_modules-6.6/sound/soc/mediatek/Makefile
+@@ -1,4 +1,5 @@
+ # SPDX-License-Identifier: GPL-2.0
++obj-m += camellia_fs1815/
+ obj-$(CONFIG_DEVICE_MODULES_SND_SOC_MEDIATEK) += common/
+ ifneq ($(wildcard $(src)/mt6853/Makefile),)
+ obj-$(CONFIG_SND_SOC_MT6853) += mt6853/
 --- a/kernel_device_modules-6.6/drivers/input/touchscreen/Makefile
 +++ b/kernel_device_modules-6.6/drivers/input/touchscreen/Makefile
 @@ -18,3 +18,5 @@

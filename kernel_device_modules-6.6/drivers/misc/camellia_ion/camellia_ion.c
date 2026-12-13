@@ -490,20 +490,17 @@ static long cion_free(struct cion_client *c, s32 id)
 static long cion_share(struct cion_client *c, struct ion_fd_data *d)
 {
 	struct cion_handle *h = idr_find(&c->handles, d->handle);
-	struct file *file;
 	int fd;
 
 	if (!h)
 		return -EINVAL;
-	fd = get_unused_fd_flags(O_CLOEXEC);
-	if (fd < 0)
+	/* dma_buf_fd consumes the extra reference only on success. */
+	get_dma_buf(h->buf);
+	fd = dma_buf_fd(h->buf, O_CLOEXEC);
+	if (fd < 0) {
+		dma_buf_put(h->buf);
 		return fd;
-	file = camellia_dma_buf_view(h->buf, current_cred());
-	if (IS_ERR(file)) {
-		put_unused_fd(fd);
-		return PTR_ERR(file);
 	}
-	fd_install(fd, file);
 	d->fd = fd;
 	return 0;
 }

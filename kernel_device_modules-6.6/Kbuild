@@ -121,12 +121,7 @@ obj-m += drivers/misc/camellia_stubs/
 
 obj-m += drivers/misc/camellia_ion/
 obj-m += drivers/misc/camellia_cpumaxfreq/
-obj-m += sound/soc/mediatek/camellia_fs1815/
 
 obj-m += drivers/misc/camellia_backlight/
 
-obj-m += drivers/input/touchscreen/camellia_xiaomi_touch/
-obj-m += drivers/input/touchscreen/camellia_ft8722/
-obj-m += drivers/input/touchscreen/camellia_nt36672c/
 obj-m += drivers/input/fingerprint/camellia_goodix/
-obj-m += drivers/misc/mediatek/lens/camellia_main/

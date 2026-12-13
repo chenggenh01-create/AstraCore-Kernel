@@ -12,7 +12,6 @@
 #include <linux/kdebug.h>
 #include <linux/mm.h>
 #include <linux/module.h>
-#include <linux/module_sections.h>
 #include <linux/of.h>
 #include <linux/of_fdt.h>
 #include <linux/of_reserved_mem.h>
@@ -81,13 +80,13 @@ static void fill_ko_list(unsigned int idx, struct module *mod)
 
 	info = &ko_info_list[idx];
 	memset(info, 0, sizeof(*info));
-	text_addr = module_section_address(mod, ".text");
+	text_addr = (unsigned long)mod->mem[MOD_TEXT].base;
 	if (!text_addr)
 		return;
 
 	strscpy(info->name, mod->name, sizeof(info->name));
 	info->text_addr = text_addr;
-	info->init_text_addr = module_section_address(mod, ".init.text");
+	info->init_text_addr = (unsigned long)mod->mem[MOD_INIT_TEXT].base;
 	info->core_size = mod->mem[MOD_TEXT].size;
 	info->init_size = mod->mem[MOD_INIT_TEXT].size;
 	build_id = module_buildid(mod);

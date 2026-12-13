@@ -28,6 +28,11 @@
 #include <linux/types.h>
 #include <linux/watchdog.h>
 #include <linux/interrupt.h>
+#include <linux/devm-helpers.h>
+#include <linux/reboot.h>
+#include <linux/sched/signal.h>
+#include "camellia_bootdiag.h"
+#include "camellia_expdb.h"
 
 #define WDT_MAX_TIMEOUT		31
 #define WDT_MIN_TIMEOUT		2
@@ -73,6 +78,13 @@ static unsigned int timeout;
 
 struct mtk_wdt_dev {
 	struct watchdog_device wdt_dev;
+	struct delayed_work boot_check;
+	struct delayed_work log_work;
+	struct cam_bootdiag diag;
+	bool capture_android;
+	unsigned long log_final;
+	unsigned long ping_deadline;
+	char *boot_target;
 	void __iomem *wdt_base;
 	spinlock_t lock; /* protects WDT_SWSYSRST reg */
 	struct reset_controller_dev rcdev;
@@ -190,7 +202,11 @@ static int mtk_wdt_ping(struct watchdog_device *wdt_dev)
 {
 	struct mtk_wdt_dev *mtk_wdt = watchdog_get_drvdata(wdt_dev);
 	void __iomem *wdt_base = mtk_wdt->wdt_base;
+	unsigned long deadline = READ_ONCE(mtk_wdt->ping_deadline);
 
+	/* The watchdog kthread can outlive a stalled system workqueue. */
+	if (deadline && time_after_eq(jiffies, deadline))
+		return -ESHUTDOWN;
 	iowrite32(WDT_RST_RELOAD, wdt_base + WDT_RST);
 	pr_info("[wdtk] kick watchdog\n");
 
@@ -352,12 +368,100 @@ void mtk_wdt_set_sw_rst_status(void)
 EXPORT_SYMBOL(mtk_wdt_set_sw_rst_status);
 #endif
 
+/* Opt-in for test images only. LK passes atag,boot in native byte order.
+ * Never arm the diagnostic deadline in recovery, KPOC or unknown modes.
+ */
+static char *camellia_boot_target(void)
+{
+	const char *args;
+	const u32 *tag;
+	int len;
+
+	if (!of_machine_is_compatible("mediatek,MT6833") || !of_chosen ||
+	    of_property_read_string(of_chosen, "bootargs", &args))
+		return NULL;
+
+	tag = of_get_property(of_chosen, "atag,boot", &len);
+	if (!tag || len < 3 * sizeof(*tag) || tag[2] != 0) {
+		pr_info("camellia: skip boot deadline outside confirmed normal boot\n");
+		return NULL;
+	}
+	if (strstr(args, "camellia.wdt_fastboot=1"))
+		return "bootloader";
+	if (strstr(args, "camellia.wdt_recovery=1"))
+		return "recovery";
+	return NULL;
+}
+
+static void camellia_log_work(struct work_struct *work)
+{
+	struct mtk_wdt_dev *wdt = container_of(to_delayed_work(work),
+					       struct mtk_wdt_dev, log_work);
+	bool final = time_after_eq(jiffies, wdt->log_final);
+	unsigned long delay;
+	int ret;
+
+	if (system_state != SYSTEM_RUNNING || !READ_ONCE(wdt->ping_deadline))
+		return;
+	pr_notice("camellia test05: expdb %s snapshot\n", final ? "final" : "early");
+	if (final && wdt->capture_android) {
+		cam_tasks();
+		cam_stop_events(&wdt->diag);
+	}
+	ret = cam_save_log(final, final && wdt->capture_android);
+	pr_notice("camellia test05: expdb slot=%u result=%d\n", final, ret);
+	if (final)
+		return;
+	delay = jiffies;
+	delay = time_before(delay, wdt->log_final) ? wdt->log_final - delay : 0;
+	if (ret && ret != -EEXIST)
+		delay = min(delay, 4UL * HZ);
+	queue_delayed_work(system_unbound_wq, &wdt->log_work, delay);
+}
+
+static void camellia_boot_check(struct work_struct *work)
+{
+	struct mtk_wdt_dev *wdt = container_of(to_delayed_work(work),
+					       struct mtk_wdt_dev, boot_check);
+	struct task_struct *task;
+	char comm[TASK_COMM_LEN];
+	bool started = false;
+
+	rcu_read_lock();
+	for_each_process(task) {
+		get_task_comm(comm, task);
+		if (!strcmp(comm, "system_server") && !READ_ONCE(task->exit_state)) {
+			started = true;
+			break;
+		}
+	}
+	rcu_read_unlock();
+
+	if (started) {
+		WRITE_ONCE(wdt->ping_deadline, 0);
+		dev_info(wdt->wdt_dev.parent, "boot deadline cleared, system_server=%d\n",
+			 started);
+		return;
+	}
+
+	if (system_state != SYSTEM_RUNNING)
+		return;
+
+	dev_emerg(wdt->wdt_dev.parent,
+		  "no system_server after 120s, requesting %s\n", wdt->boot_target);
+	mtk_wdt_ping(&wdt->wdt_dev);
+	WRITE_ONCE(wdt->ping_deadline, jiffies | 1UL);
+	kernel_restart(wdt->boot_target);
+}
+
 static int mtk_wdt_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
 	struct mtk_wdt_dev *mtk_wdt;
 	const struct mtk_wdt_data *wdt_data;
 	int err, irq;
+	char *diagnostic = camellia_boot_target();
+	bool started_here = false;
 
 	mtk_wdt = devm_kzalloc(dev, sizeof(*mtk_wdt), GFP_KERNEL);
 	if (!mtk_wdt)
@@ -406,9 +510,19 @@ static int mtk_wdt_probe(struct platform_device *pdev)
 #if defined(CONFIG_MEDIATEK_WATCHDOG_STOP_ON_REBOOT)
 	watchdog_stop_on_reboot(&mtk_wdt->wdt_dev);
 #endif
+	/* Register a running watchdog so Common supplies the initial heartbeats. */
+	if (diagnostic && !watchdog_hw_running(&mtk_wdt->wdt_dev)) {
+		err = mtk_wdt_start(&mtk_wdt->wdt_dev);
+		if (err)
+			return err;
+		started_here = true;
+	}
 	err = devm_watchdog_register_device(dev, &mtk_wdt->wdt_dev);
-	if (unlikely(err))
+	if (unlikely(err)) {
+		if (started_here)
+			mtk_wdt_stop(&mtk_wdt->wdt_dev);
 		return err;
+	}
 
 	dev_info(dev, "Watchdog enabled (timeout=%d sec, nowayout=%d)\n",
 		 mtk_wdt->wdt_dev.timeout, nowayout);
@@ -419,6 +533,41 @@ static int mtk_wdt_probe(struct platform_device *pdev)
 						       wdt_data->toprgu_sw_rst_num);
 		if (err)
 			return err;
+	}
+	if (diagnostic) {
+		err = devm_delayed_work_autocancel(dev, &mtk_wdt->boot_check,
+						   camellia_boot_check);
+		if (err) {
+			if (started_here)
+				mtk_wdt_stop(&mtk_wdt->wdt_dev);
+			return err;
+		}
+		mtk_wdt->boot_target = diagnostic;
+		dev_notice(dev, "camellia: 120s %s deadline armed, HW timeout=%us\n",
+			   diagnostic, mtk_wdt->wdt_dev.timeout);
+		/* Leave five seconds for the orderly restart request to run.
+		 * Zero is reserved for unrestricted keepalive.
+		 */
+		WRITE_ONCE(mtk_wdt->ping_deadline, (jiffies + 125 * HZ) | 1UL);
+		schedule_delayed_work(&mtk_wdt->boot_check, 120 * HZ);
+		{
+			const char *args;
+
+			if (of_property_read_string(of_chosen, "bootargs", &args) ||
+			    !strstr(args, "camellia.expdb_log=1"))
+				return 0;
+			mtk_wdt->capture_android = !!strstr(args, "camellia.bootdiag=1");
+			if (mtk_wdt->capture_android)
+				cam_start_events(dev, &mtk_wdt->diag);
+		}
+		err = devm_delayed_work_autocancel(dev, &mtk_wdt->log_work,
+						   camellia_log_work);
+		if (err) {
+			dev_warn(dev, "cannot schedule expdb capture: %d\n", err);
+			return 0;
+		}
+		mtk_wdt->log_final = jiffies + 115 * HZ;
+		queue_delayed_work(system_unbound_wq, &mtk_wdt->log_work, 8 * HZ);
 	}
 	return 0;
 }

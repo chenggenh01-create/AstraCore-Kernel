@@ -10,6 +10,7 @@
 
 #include "camellia_thermal_message.h"
 #include "charger_class.h"
+#include "camellia_hvdcp.h"
 
 #define CAMELLIA_CHG_PSY	"primary_chg"
 #define CAMELLIA_MASTER_PSY	"mtk-master-charger"
@@ -80,24 +81,57 @@ static int camellia_chg_prop(struct camellia_mt_charger *mc,
 	return val.intval;
 }
 
+enum camellia_usb_type {
+	CAMELLIA_UNKNOWN, CAMELLIA_USB, CAMELLIA_USB_FLOAT,
+	CAMELLIA_USB_DCP, CAMELLIA_USB_CDP, CAMELLIA_HVDCP,
+};
+
 static int camellia_real_type(struct camellia_mt_charger *mc)
 {
 	if (!camellia_chg_prop(mc, POWER_SUPPLY_PROP_ONLINE, 0))
-		return POWER_SUPPLY_REAL_TYPE_UNKNOWN;
-	if (camellia_chg_prop(mc, POWER_SUPPLY_PROP_QUICK_CHARGE_TYPE, 0) > 0)
-		return POWER_SUPPLY_REAL_TYPE_HVDCP;
+		return CAMELLIA_UNKNOWN;
+	if (mt6360_camellia_hvdcp(camellia_chg_psy(mc)))
+		return CAMELLIA_HVDCP;
 	switch (camellia_chg_prop(mc, POWER_SUPPLY_PROP_USB_TYPE, POWER_SUPPLY_USB_TYPE_UNKNOWN)) {
 	case POWER_SUPPLY_USB_TYPE_SDP:
-		return POWER_SUPPLY_REAL_TYPE_USB;
+		return CAMELLIA_USB;
 	case POWER_SUPPLY_USB_TYPE_CDP:
-		return POWER_SUPPLY_REAL_TYPE_USB_CDP;
+		return CAMELLIA_USB_CDP;
 	case POWER_SUPPLY_USB_TYPE_DCP:
 		return camellia_chg_prop(mc, POWER_SUPPLY_PROP_TYPE, 0) == POWER_SUPPLY_TYPE_USB_DCP ?
-		       POWER_SUPPLY_REAL_TYPE_USB_DCP : POWER_SUPPLY_REAL_TYPE_USB_FLOAT;
+		       CAMELLIA_USB_DCP : CAMELLIA_USB_FLOAT;
 	default:
-		return POWER_SUPPLY_REAL_TYPE_UNKNOWN;
+		return CAMELLIA_UNKNOWN;
 	}
 }
+
+static ssize_t real_type_show(struct device *dev, struct device_attribute *attr,
+			      char *buf)
+{
+	static const char * const names[] = {
+		"Unknown", "USB", "USB_FLOAT", "USB_DCP", "USB_CDP", "HVDCP",
+	};
+	struct camellia_mt_charger *mc = power_supply_get_drvdata(dev_get_drvdata(dev));
+
+	return sysfs_emit(buf, "%s\n", names[camellia_real_type(mc)]);
+}
+static DEVICE_ATTR_RO(real_type);
+
+static ssize_t quick_charge_type_show(struct device *dev,
+				      struct device_attribute *attr, char *buf)
+{
+	struct camellia_mt_charger *mc = power_supply_get_drvdata(dev_get_drvdata(dev));
+
+	return sysfs_emit(buf, "%d\n", camellia_real_type(mc) == CAMELLIA_HVDCP);
+}
+static DEVICE_ATTR_RO(quick_charge_type);
+
+static struct attribute *camellia_usb_attrs[] = {
+	&dev_attr_real_type.attr,
+	&dev_attr_quick_charge_type.attr,
+	NULL,
+};
+ATTRIBUTE_GROUPS(camellia_usb);
 
 static int camellia_adc_now(struct camellia_mt_charger *mc, enum power_supply_property psp)
 {
@@ -133,12 +167,6 @@ static int camellia_mt_get_property(struct power_supply *psy,
 	case POWER_SUPPLY_PROP_VOLTAGE_MAX:
 		val->intval = online ? 5000000 : 0;
 		break;
-	case POWER_SUPPLY_PROP_REAL_TYPE:
-		val->intval = camellia_real_type(mc);
-		break;
-	case POWER_SUPPLY_PROP_QUICK_CHARGE_TYPE:
-		val->intval = camellia_real_type(mc) == POWER_SUPPLY_REAL_TYPE_HVDCP;
-		break;
 	case POWER_SUPPLY_PROP_VOLTAGE_NOW:
 	case POWER_SUPPLY_PROP_CURRENT_NOW:
 		val->intval = camellia_adc_now(mc, psp);
@@ -161,8 +189,6 @@ static enum power_supply_property camellia_usb_props[] = {
 	POWER_SUPPLY_PROP_VOLTAGE_MAX,
 	POWER_SUPPLY_PROP_VOLTAGE_NOW,
 	POWER_SUPPLY_PROP_CURRENT_NOW,
-	POWER_SUPPLY_PROP_REAL_TYPE,
-	POWER_SUPPLY_PROP_QUICK_CHARGE_TYPE,
 };
 
 static const struct power_supply_desc camellia_ac_desc = {
@@ -183,7 +209,7 @@ static const struct power_supply_desc camellia_usb_desc = {
 
 static bool camellia_hvdcp(struct camellia_mt_charger *mc)
 {
-	return camellia_real_type(mc) == POWER_SUPPLY_REAL_TYPE_HVDCP;
+	return camellia_real_type(mc) == CAMELLIA_HVDCP;
 }
 
 static int camellia_apply_temp_level(struct camellia_mt_charger *mc,
@@ -297,6 +323,7 @@ static int camellia_mt_charger_probe(struct platform_device *pdev)
 	mc->ac = devm_power_supply_register(&pdev->dev, &camellia_ac_desc, &cfg);
 	if (IS_ERR(mc->ac))
 		return PTR_ERR(mc->ac);
+	cfg.attr_grp = camellia_usb_groups;
 	mc->usb = devm_power_supply_register(&pdev->dev, &camellia_usb_desc, &cfg);
 	if (IS_ERR(mc->usb))
 		return PTR_ERR(mc->usb);

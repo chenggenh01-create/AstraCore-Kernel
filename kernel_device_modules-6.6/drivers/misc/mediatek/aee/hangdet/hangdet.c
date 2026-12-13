@@ -513,7 +513,7 @@ static void kwdt_time_sync(void)
 #if IS_ENABLED(CONFIG_ARM64)
 static int irq_to_ipi_type(int irq)
 {
-	return camellia_irq_to_ipi_type(irq);
+	return -1; /* No per-IRQ IPI index is exported on common. */
 }
 #else
 static int irq_to_ipi_type(int irq)

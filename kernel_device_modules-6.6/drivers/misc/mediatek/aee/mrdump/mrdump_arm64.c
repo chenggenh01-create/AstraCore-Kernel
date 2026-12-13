@@ -3,7 +3,6 @@
  * Copyright (C) 2016 MediaTek Inc.
  */
 
-#include <asm/kaslr.h>
 #include <linux/mm.h>
 #include <linux/ptrace.h>
 #include <asm/memory.h>
@@ -42,7 +41,7 @@ void mrdump_arch_fill_machdesc(struct mrdump_machdesc *machdesc_p)
 #if defined(KIMAGE_VADDR)
 	machdesc_p->kimage_vaddr = KIMAGE_VADDR;
 #endif
-	machdesc_p->kimage_offset = arm64_get_kaslr_offset();
+	machdesc_p->kimage_offset = 0; /* No offset provider on common. */
 	machdesc_p->kimage_voffset = (unsigned long)kimage_voffset;
 	machdesc_p->page_size = (unsigned long)PAGE_SIZE;
 }

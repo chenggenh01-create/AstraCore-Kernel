@@ -21,6 +21,7 @@ kernel)
         git -C "$common" checkout --detach "$commit"
     fi
     [[ $(git -C "$common" rev-parse HEAD) == "$commit" ]] || { echo "Wrong common commit" >&2; exit 1; }
+    [[ $(git -C "$common" rev-parse HEAD^{tree}) == 31823f80c92122a54373b2c0bb6eef1cbe56fa90 ]] || exit 1
     [[ -z $(git -C "$common" status --porcelain) ]] || { echo "Use a clean common checkout" >&2; exit 1; }
     mkdir -p "$out"
     build=(make -C "$common" O="$out" ARCH=arm64 LLVM=1 LLVM_IAS=1 -j"$jobs")
@@ -45,7 +46,10 @@ prepare)
 extras|mtk|components)
     python3 "$here/vendor.py" "$1" "$common" "$work" "$jobs"
     ;;
+boot)
+    OUT="$work" GKI_DIST="$work/dist" COMMON_SPLIT=1 CLANG_BIN="${CLANG_BIN:-$(dirname "$(command -v llvm-strip)")}" bash "$here/../mkboot.sh"
+    ;;
 *)
-    echo "Usage: $0 {kernel|prepare|extras|mtk|components}" >&2
+    echo "Usage: $0 {kernel|prepare|extras|mtk|components|boot}" >&2
     exit 2
 esac

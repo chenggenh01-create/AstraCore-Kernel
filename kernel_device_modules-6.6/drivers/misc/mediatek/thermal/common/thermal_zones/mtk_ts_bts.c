@@ -739,8 +739,9 @@ static int mtkts_bts_get_temp(struct thermal_zone_device *thermal, int *t)
 	return 0;
 }
 
-static int mtkts_bts_bind(
-struct thermal_zone_device *thermal, struct thermal_cooling_device *cdev)
+static bool mtkts_bts_bind(struct thermal_zone_device *thermal,
+		const struct thermal_trip *trip, struct thermal_cooling_device *cdev,
+		struct cooling_spec *spec)
 {
 	int table_val = 0;
 
@@ -775,65 +776,10 @@ struct thermal_zone_device *thermal, struct thermal_cooling_device *cdev)
 		table_val = 9;
 		mtkts_bts_dprintk("[%s] %s\n", __func__, cdev->type);
 	} else {
-		return 0;
+		return false;
 	}
 
-	if (mtk_thermal_zone_bind_cooling_device(thermal, table_val, cdev)) {
-		mtkts_bts_dprintk(
-			"[%s] error binding cooling dev\n", __func__);
-		return -EINVAL;
-	}
-
-	mtkts_bts_dprintk("[%s] binding OK, %d\n", __func__, table_val);
-	return 0;
-}
-
-static int mtkts_bts_unbind(struct thermal_zone_device *thermal,
-			    struct thermal_cooling_device *cdev)
-{
-	int table_val = 0;
-
-	if (!strcmp(cdev->type, g_bind0)) {
-		table_val = 0;
-		mtkts_bts_dprintk("[%s] %s\n", __func__, cdev->type);
-	} else if (!strcmp(cdev->type, g_bind1)) {
-		table_val = 1;
-		mtkts_bts_dprintk("[%s] %s\n", __func__, cdev->type);
-	} else if (!strcmp(cdev->type, g_bind2)) {
-		table_val = 2;
-		mtkts_bts_dprintk("[%s] %s\n", __func__, cdev->type);
-	} else if (!strcmp(cdev->type, g_bind3)) {
-		table_val = 3;
-		mtkts_bts_dprintk("[%s] %s\n", __func__, cdev->type);
-	} else if (!strcmp(cdev->type, g_bind4)) {
-		table_val = 4;
-		mtkts_bts_dprintk("[%s] %s\n", __func__, cdev->type);
-	} else if (!strcmp(cdev->type, g_bind5)) {
-		table_val = 5;
-		mtkts_bts_dprintk("[%s] %s\n", __func__, cdev->type);
-	} else if (!strcmp(cdev->type, g_bind6)) {
-		table_val = 6;
-		mtkts_bts_dprintk("[%s] %s\n", __func__, cdev->type);
-	} else if (!strcmp(cdev->type, g_bind7)) {
-		table_val = 7;
-		mtkts_bts_dprintk("[%s] %s\n", __func__, cdev->type);
-	} else if (!strcmp(cdev->type, g_bind8)) {
-		table_val = 8;
-		mtkts_bts_dprintk("[%s] %s\n", __func__, cdev->type);
-	} else if (!strcmp(cdev->type, g_bind9)) {
-		table_val = 9;
-		mtkts_bts_dprintk("[%s] %s\n", __func__, cdev->type);
-	} else
-		return 0;
-
-	if (thermal_zone_unbind_cooling_device(thermal, table_val, cdev)) {
-		mtkts_bts_dprintk(
-			"[%s] error unbinding cooling dev\n", __func__);
-		return -EINVAL;
-	}
-
-	mtkts_bts_dprintk("[%s] unbinding OK\n", __func__);
-	return 0;
+	return table_val == (unsigned long)trip->priv;
 }
 
 
@@ -853,8 +799,7 @@ struct thermal_zone_device *thermal, int *temperature)
 
 /* bind callback functions to thermalzone */
 static struct thermal_zone_device_ops mtkts_BTS_dev_ops = {
-	.bind = mtkts_bts_bind,
-	.unbind = mtkts_bts_unbind,
+	.should_bind = mtkts_bts_bind,
 	.get_temp = mtkts_bts_get_temp,
 	.change_mode = mtkts_bts_change_mode,
 	.get_crit_temp = mtkts_bts_get_crit_temp,

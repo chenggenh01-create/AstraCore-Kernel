@@ -43,6 +43,10 @@ CFLAGS_musb_trace.o	:= -I$(src)
 # Driver module ko musb_hdrc
 
 obj-$(CONFIG_USB_MTK_HDRC)	+= musb_hdrc.o
+# Common split builds supply phy-generic.ko separately from vmlinux.
+ifeq ($(CAMELLIA_EXTERNAL_USB_PHY),y)
+CFLAGS_musb_core.o += -DCONFIG_NOP_USB_XCEIV_MODULE=1
+endif
 musb_hdrc-y := musb_core.o musb_virthub.o musb_host.o musb_gadget_ep0.o musb_gadget.o musb_trace.o
 
 ifneq ($(CONFIG_MTK_MUSB_DUAL_ROLE),)
