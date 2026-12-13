@@ -1,0 +1,228 @@
+--- a/kernel_device_modules-6.6/drivers/misc/mediatek/aee/aed/aed-main.c
++++ b/kernel_device_modules-6.6/drivers/misc/mediatek/aee/aed/aed-main.c
+@@ -1583,7 +1583,6 @@
+ 	int ret = 0;
+ 	int aee_mode_tmp = 0;
+ 	int aee_force_exp_tmp = 0;
+-	int pid;
+ 	struct aee_siginfo aee_si;
+ #if IS_ENABLED(CONFIG_MTK_AVOID_TRUNCATE_COREDUMP)
+ 	struct aee_thread_reg *tmp;
+@@ -1941,56 +1940,8 @@
+ 	}
+ #endif
+ 	case AEEIOCTL_CHECK_SUID_DUMPABLE:
+-		pr_debug("%s: check suid dumpable ioctl\n", __func__);
+-
+-		if (copy_from_user(&pid, (void __user *)arg, sizeof(int))) {
+-			ret = -EFAULT;
+-			goto EXIT;
+-		}
+-
+-		if (pid > 0) {
+-			struct task_struct *task;
+-			int dumpable = -1;
+-
+-			rcu_read_lock();
+-			task = pid_task(
+-					find_pid_ns(pid,
+-						task_active_pid_ns(current)),
+-					PIDTYPE_PID);
+-			if (!task) {
+-				pr_info("%s: process:%d task null\n",
+-					__func__, pid);
+-				rcu_read_unlock();
+-				ret = -EINVAL;
+-				goto EXIT;
+-			}
+-
+-			task_lock(task);
+-			if (!task->mm) {
+-				pr_info("%s: process:%d task mm null\n",
+-					__func__, pid);
+-				task_unlock(task);
+-				rcu_read_unlock();
+-				ret = -EINVAL;
+-				goto EXIT;
+-			}
+-
+-			dumpable = task_exec_state_get_dumpable(task);
+-			if (!dumpable) {
+-				pr_info("%s: %d no need set dumpable\n",
+-					__func__, pid);
+-			} else {
+-				pr_info("%s: get process:%d dumpable:%d\n",
+-					__func__, pid, dumpable);
+-			}
+-			task_unlock(task);
+-			rcu_read_unlock();
+-		} else {
+-			pr_info("%s: check suid dumpable ioctl pid invalid\n",
+-				__func__);
+-			ret = -EINVAL;
+-		}
+-
++		/* Common does not export the task exec-state query. */
++		ret = -EOPNOTSUPP;
+ 		break;
+ 	case AEEIOCTL_SET_FORECE_RED_SCREEN:
+ 		if (copy_from_user(
+--- a/kernel_device_modules-6.6/drivers/misc/mediatek/aee/mrdump/mrdump_arm64.c
++++ b/kernel_device_modules-6.6/drivers/misc/mediatek/aee/mrdump/mrdump_arm64.c
+@@ -3,7 +3,6 @@
+  * Copyright (C) 2016 MediaTek Inc.
+  */
+ 
+-#include <asm/kaslr.h>
+ #include <linux/mm.h>
+ #include <linux/ptrace.h>
+ #include <asm/memory.h>
+@@ -42,7 +41,7 @@
+ #if defined(KIMAGE_VADDR)
+ 	machdesc_p->kimage_vaddr = KIMAGE_VADDR;
+ #endif
+-	machdesc_p->kimage_offset = arm64_get_kaslr_offset();
++	machdesc_p->kimage_offset = 0; /* No offset provider on common. */
+ 	machdesc_p->kimage_voffset = (unsigned long)kimage_voffset;
+ 	machdesc_p->page_size = (unsigned long)PAGE_SIZE;
+ }
+--- a/kernel_device_modules-6.6/drivers/misc/mediatek/aee/mrdump/mrdump_panic.c
++++ b/kernel_device_modules-6.6/drivers/misc/mediatek/aee/mrdump/mrdump_panic.c
+@@ -3,7 +3,6 @@
+  * Copyright (C) 2015 MediaTek Inc.
+  */
+ 
+-#include <asm/kaslr.h>
+ #include <linux/delay.h>
+ #include <linux/of.h>
+ #include <linux/io.h>
+@@ -58,23 +57,10 @@
+ }
+ 
+ 
+-#if defined(CONFIG_RANDOMIZE_BASE) && defined(CONFIG_ARM64)
+ static inline void show_kaslr(void)
+ {
+-	u64 const kaslr_off = arm64_get_kaslr_offset();
+-
+-	pr_notice("Kernel Offset: 0x%llx from 0x%lx\n",
+-			kaslr_off, KIMAGE_VADDR);
+-	pr_notice("PHYS_OFFSET: 0x%llx\n", PHYS_OFFSET);
+-	aee_rr_rec_kaslr_offset(kaslr_off);
+-}
+-#else
+-static inline void show_kaslr(void)
+-{
+-	pr_notice("Kernel Offset: disabled\n");
+-	aee_rr_rec_kaslr_offset(0xd15ab1e);
+-}
+-#endif
++	pr_notice("Kernel offset unavailable on common\n");
++}
+ 
+ static char nested_panic_buf[1024];
+ int aee_nested_printf(const char *fmt, ...)
+--- a/kernel_device_modules-6.6/drivers/misc/mediatek/aee/mrdump/mrdump_mini.c
++++ b/kernel_device_modules-6.6/drivers/misc/mediatek/aee/mrdump/mrdump_mini.c
+@@ -12,7 +12,6 @@
+ #include <linux/kdebug.h>
+ #include <linux/mm.h>
+ #include <linux/module.h>
+-#include <linux/module_sections.h>
+ #include <linux/of.h>
+ #include <linux/of_fdt.h>
+ #include <linux/of_reserved_mem.h>
+@@ -81,13 +80,13 @@
+ 
+ 	info = &ko_info_list[idx];
+ 	memset(info, 0, sizeof(*info));
+-	text_addr = module_section_address(mod, ".text");
++	text_addr = (unsigned long)mod->mem[MOD_TEXT].base;
+ 	if (!text_addr)
+ 		return;
+ 
+ 	strscpy(info->name, mod->name, sizeof(info->name));
+ 	info->text_addr = text_addr;
+-	info->init_text_addr = module_section_address(mod, ".init.text");
++	info->init_text_addr = (unsigned long)mod->mem[MOD_INIT_TEXT].base;
+ 	info->core_size = mod->mem[MOD_TEXT].size;
+ 	info->init_size = mod->mem[MOD_INIT_TEXT].size;
+ 	build_id = module_buildid(mod);
+--- a/drivers/virt/geniezone/gzvm_vcpu.c
++++ b/drivers/virt/geniezone/gzvm_vcpu.c
+@@ -11,7 +11,6 @@
+ #include <linux/slab.h>
+ #include <trace/events/geniezone.h>
+ #include <linux/soc/mediatek/gzvm_drv.h>
+-#include <trace/hooks/gzvm.h>
+ 
+ /* maximum size needed for holding an integer */
+ #define ITOA_MAX_LEN 12
+@@ -193,7 +192,6 @@
+ 			pr_err("vcpu unknown exit\n");
+ 			need_userspace = true;
+ 		}
+-		trace_android_vh_gzvm_vcpu_exit_reason(vcpu, &need_userspace);
+ 	}
+ 
+ 	if (copy_to_user(argp, vcpu->run, sizeof(struct gzvm_vcpu_run)))
+--- a/kernel_device_modules-6.6/drivers/misc/mediatek/scp/rv/scp_helper.c
++++ b/kernel_device_modules-6.6/drivers/misc/mediatek/scp/rv/scp_helper.c
+@@ -23,6 +23,7 @@
+ #include <linux/timer.h>
+ #include <linux/notifier.h>
+ #include <linux/of.h>
++#include <linux/of_platform.h>
+ #include <linux/of_address.h>
+ #include <linux/of_irq.h>
+ #include <linux/of_fdt.h>
+@@ -3375,10 +3376,49 @@
+ /*
+  * driver initialization entry point
+  */
++/* LK writes "okay" without a NUL. An absent status also means enabled. */
++static int __init camellia_prepare_scp(void)
++{
++	struct device_node *np;
++	struct property *status;
++	struct platform_device *pdev;
++	int ret = 0;
++
++	if (!of_device_is_compatible(of_root, "mediatek,MT6833"))
++		return 0;
++	np = of_find_compatible_node(NULL, NULL, "mediatek,scp");
++	if (!np)
++		return -ENODEV;
++	status = of_find_property(np, "status", NULL);
++	if (!status || status->length != 4 || memcmp(status->value, "okay", 4))
++		goto out;
++
++	pdev = of_find_device_by_node(np);
++	if (pdev) {
++		put_device(&pdev->dev);
++		goto out;
++	}
++	ret = of_remove_property(np, status);
++	if (ret)
++		goto out;
++	if (!of_platform_device_create(np, NULL, NULL)) {
++		if (of_add_property(np, status))
++			pr_err("SCP: failed to restore LK status\n");
++		ret = -ENODEV;
++	}
++out:
++	of_node_put(np);
++	return ret;
++}
++
+ static int __init scp_init(void)
+ {
+ 	int ret = 0;
+ 	int i = 0;
++
++	ret = camellia_prepare_scp();
++	if (ret)
++		return ret;
+ 	scp_ipi_resume_dbg = false;
+ 	/* scp platform initialise */
+ 	pr_debug("[SCP2] %s begins\n", __func__);

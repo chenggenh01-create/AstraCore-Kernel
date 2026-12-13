@@ -1,0 +1,77 @@
+--- a/kernel_device_modules-6.6/drivers/misc/camellia_ion/camellia_ion.c
++++ b/kernel_device_modules-6.6/drivers/misc/camellia_ion/camellia_ion.c
+@@ -490,20 +490,17 @@
+ static long cion_share(struct cion_client *c, struct ion_fd_data *d)
+ {
+ 	struct cion_handle *h = idr_find(&c->handles, d->handle);
+-	struct file *file;
+ 	int fd;
+ 
+ 	if (!h)
+ 		return -EINVAL;
+-	fd = get_unused_fd_flags(O_CLOEXEC);
+-	if (fd < 0)
++	/* dma_buf_fd consumes the extra reference only on success. */
++	get_dma_buf(h->buf);
++	fd = dma_buf_fd(h->buf, O_CLOEXEC);
++	if (fd < 0) {
++		dma_buf_put(h->buf);
+ 		return fd;
+-	file = camellia_dma_buf_view(h->buf, current_cred());
+-	if (IS_ERR(file)) {
+-		put_unused_fd(fd);
+-		return PTR_ERR(file);
+-	}
+-	fd_install(fd, file);
++	}
+ 	d->fd = fd;
+ 	return 0;
+ }
+--- a/kernel_device_modules-6.6/drivers/misc/mediatek/aee/hangdet/hangdet.c
++++ b/kernel_device_modules-6.6/drivers/misc/mediatek/aee/hangdet/hangdet.c
+@@ -513,7 +513,7 @@
+ #if IS_ENABLED(CONFIG_ARM64)
+ static int irq_to_ipi_type(int irq)
+ {
+-	return camellia_irq_to_ipi_type(irq);
++	return -1; /* No per-IRQ IPI index is exported on common. */
+ }
+ #else
+ static int irq_to_ipi_type(int irq)
+--- a/kernel_device_modules-6.6/drivers/misc/mediatek/mtprof/irq_count_tracer.c
++++ b/kernel_device_modules-6.6/drivers/misc/mediatek/mtprof/irq_count_tracer.c
+@@ -91,7 +91,7 @@
+ #else
+  int desc_to_ipi_type(struct irq_desc *desc)
+ {
+-	return desc ? camellia_irq_to_ipi_type(irq_desc_get_irq(desc)) : -1;
++	return -1; /* No per-IRQ IPI index is exported on common. */
+ }
+ #endif
+ 
+--- a/kernel_device_modules-6.6/Kbuild
++++ b/kernel_device_modules-6.6/Kbuild
+@@ -125,8 +125,5 @@
+ 
+ obj-m += drivers/misc/camellia_backlight/
+ 
+-obj-m += drivers/input/touchscreen/camellia_xiaomi_touch/
+-obj-m += drivers/input/touchscreen/camellia_ft8722/
+-obj-m += drivers/input/touchscreen/camellia_nt36672c/
+ obj-m += drivers/input/fingerprint/camellia_goodix/
+ obj-m += drivers/misc/mediatek/lens/camellia_main/
+--- a/kernel_device_modules-6.6/drivers/input/touchscreen/Makefile
++++ b/kernel_device_modules-6.6/drivers/input/touchscreen/Makefile
+@@ -18,3 +18,5 @@
+ obj-$(CONFIG_TOUCHSCREEN_SYNAPTICS_DSX_CORE_96851) += synaptics_dsx_96851/
+ obj-$(CONFIG_TOUCHSCREEN_FOCALTECH_TOUCH) += focaltech_touch/
+ obj-$(CONFIG_TOUCHSCREEN_NT36xxx_HOSTDL_SPI) += NT36532/
++
++obj-m += camellia_xiaomi_touch/ camellia_ft8722/ camellia_nt36672c/
+--- a/kernel_device_modules-6.6/drivers/interconnect/Makefile
++++ b/kernel_device_modules-6.6/drivers/interconnect/Makefile
+@@ -1,3 +1,3 @@
+ # SPDX-License-Identifier: GPL-2.0
+ 
+-obj-$(CONFIG_INTERCONNECT_MTK)		+= mediatek/
++obj-y		+= mediatek/

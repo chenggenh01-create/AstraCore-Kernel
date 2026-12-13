@@ -10,7 +10,17 @@ UNPACK="${UNPACK_BOOTIMG:-$(dirname "$MKBOOTIMG")/unpack_bootimg}"
 STOCK_VENDOR="${STOCK_VENDOR:?set STOCK_VENDOR to the stock vendor image (raw ext4, e.g. lpunpack of super.img)}"
 STOCK_BOOT="${STOCK_BOOT:?set STOCK_BOOT to the stock boot.img (its ramdisk is reused unchanged)}"
 [ -x "$MKBOOTIMG" ] || { echo "mkbootimg not found: set MKBOOTIMG" >&2; exit 1; }
-W="$OUT/bootimg"; REL="$(cat "$OUT/kernel/include/config/kernel.release")"
+DIST="$OUT/kernel"
+IMAGE="$DIST/arch/arm64/boot/Image"
+stage_args=()
+W="$OUT/bootimg"
+if [[ -n "${GKI_DIST:-}" ]]; then
+    DIST="$(realpath "$GKI_DIST")"
+    IMAGE="$DIST/Image"
+    stage_args+=(--gki-dist "$DIST")
+    W="$OUT/bootimg-gki"
+fi
+REL="$(cat "$OUT/kernel/include/config/kernel.release")"
 rm -rf "$W"; mkdir -p "$W"
 
 "$UNPACK" --boot_img "$STOCK_BOOT" --out "$W/stock" > /dev/null
@@ -23,11 +33,20 @@ fdtoverlay -i "$W/mt6833.dtb" -o "$W/camellia73.dtb" "$W/camellia.dtbo"
 M="$W/stage/lib/modules/$REL"; mkdir -p "$M"
 python3 "$ROOT/camellia/stage_modules.py" --kernel-out "$OUT/kernel" \
 	--manifest "$ROOT/camellia/ramdisk-modules.txt" --stage "$M" \
-	--strip "$TC/llvm-strip"
+	--strip "$TC/llvm-strip" "${stage_args[@]}"
 
-depmod -b "$W/stage" "$REL" 2>/dev/null
-if depmod -e -F "$OUT/kernel/System.map" -b "$W/stage" "$REL" 2>&1 | grep 'unknown symbol'; then echo "unresolved symbols" >&2; exit 1; fi
-if depmod -e -E "$OUT/kernel/Module.symvers" -b "$W/stage" "$REL" 2>&1 | grep -E 'unknown symbol|disagrees about version'; then echo "module symbol version mismatch" >&2; exit 1; fi
+for table in System.map Module.symvers; do
+    flag=-F
+    [[ "$table" == Module.symvers ]] && flag=-E
+    report="$W/depmod-$table.log"
+    if ! depmod -e "$flag" "$DIST/$table" -b "$W/stage" "$REL" >"$report" 2>&1; then
+        cat "$report" >&2
+        exit 1
+    fi
+    if grep -Ei 'unknown symbol|disagrees about version|needs unknown|ERROR:' "$report" >&2; then
+        exit 1
+    fi
+done
 for ko in "$M"/*.ko; do
 	if "$TC/llvm-readelf" -r "$ko" | grep -q -E 'R_AARCH64_(ADR_GOT_PAGE|LD64_GOT)'; then echo "GOT relocation in $(basename "$ko")" >&2; exit 1; fi
 done
@@ -76,7 +95,7 @@ for f in focaltech_ts_fw_tianma.bin; do
 done
 (cd "$W/modrd" && find . | sort | cpio -o -H newc -R 0:0 2>/dev/null | gzip -9) > "$W/modules-ramdisk.cpio.gz"
 cat "$W/stock/ramdisk" "$W/modules-ramdisk.cpio.gz" > "$W/ramdisk.gz"
-gzip -9 -c "$OUT/kernel/arch/arm64/boot/Image" > "$W/Image.gz"
+gzip -9 -c "$IMAGE" > "$W/Image.gz"
 
 for v in "A 0x40000000" "B 0x40080000"; do
 	set -- $v

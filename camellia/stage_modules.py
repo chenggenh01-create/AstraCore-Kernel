@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Select Camellia modules from the current Kbuild module orders."""
 import argparse
+import mmap
 from pathlib import Path
 import subprocess
 
@@ -16,7 +17,22 @@ EXTERNAL_BUILDS = (
 )
 
 
-def select_modules(kernel_out, manifest):
+def target_config(kernel_out, dist, release):
+    if not dist:
+        return (kernel_out / ".config").read_text().splitlines()
+    config = (dist / "kernel.config").read_text().splitlines()
+    if not release.startswith("7.3.") or "CONFIG_ARM64=y" not in config:
+        raise ValueError("expected arm64 common 7.3")
+    for name in ("Module.symvers", "System.map"):
+        if not (dist / name).stat().st_size:
+            raise ValueError(f"empty {name}")
+    with (dist / "Image").open("rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as image:
+        if image[56:60] != b"ARM\x64" or image.find(f"Linux version {release} ".encode()) < 0:
+            raise ValueError(f"arm64 Image does not match module build release {release}")
+    return config
+
+
+def select_modules(kernel_out, manifest, config):
     kernel_out = kernel_out.resolve()
     by_name = {}
     for build in (kernel_out, *(kernel_out / name for name in EXTERNAL_BUILDS)):
@@ -37,6 +53,9 @@ def select_modules(kernel_out, manifest):
              if line.strip() and not line.lstrip().startswith("#")]
     if len(names) != len(set(names)):
         raise ValueError("duplicate module name in the Camellia manifest")
+    # Common registers the same MT6765 systimer at early boot via TIMER_OF_DECLARE.
+    if "CONFIG_MTK_TIMER=y" in config and "timer-mediatek.ko" in names:
+        names.remove("timer-mediatek.ko")
     for name in names:
         if Path(name).name != name or not name.endswith(".ko"):
             raise ValueError(f"invalid module name: {name}")
@@ -57,12 +76,15 @@ def main():
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--stage", type=Path)
     parser.add_argument("--strip", type=Path)
+    parser.add_argument("--gki-dist", type=Path,
+                        help="matching Google arm64 Image, kernel.config, System.map and Module.symvers")
     args = parser.parse_args()
     if bool(args.stage) != bool(args.strip):
         parser.error("--stage and --strip must be supplied together")
     try:
-        modules = select_modules(args.kernel_out, args.manifest)
         release = (args.kernel_out / "include/config/kernel.release").read_text().strip()
+        config = target_config(args.kernel_out, args.gki_dist, release)
+        modules = select_modules(args.kernel_out, args.manifest, config)
         reference_vermagic = None
         for module in modules:
             vermagic = subprocess.check_output(
