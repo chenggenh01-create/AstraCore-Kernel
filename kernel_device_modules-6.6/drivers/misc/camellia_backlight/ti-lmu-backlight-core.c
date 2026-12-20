@@ -240,6 +240,37 @@ int ti_hbm_set(enum backlight_hbm_mode hbm_mode)
 	return 0;
 }
 
+static struct device *ti_hbm_dev;
+static int ti_hbm_mode;
+
+static ssize_t mtk_fb_hbm_show(struct device *dev,
+			       struct device_attribute *attr, char *buf)
+{
+	return sysfs_emit(buf, "hbm_mode:%d\n", READ_ONCE(ti_hbm_mode));
+}
+
+static ssize_t mtk_fb_hbm_store(struct device *dev,
+				struct device_attribute *attr,
+				const char *buf, size_t len)
+{
+	int mode, ret;
+
+	ret = kstrtoint(buf, 10, &mode);
+	if (ret)
+		return ret;
+	mode = clamp(mode, (int)HBM_MODE_DEFAULT, (int)HBM_MODE_LEVEL_MAX - 1);
+	mutex_lock(&lm3697_pending_lock);
+	if (bl_chip) {
+		ti_hbm_set(mode);
+		WRITE_ONCE(ti_hbm_mode, mode);
+	} else {
+		ret = -ENODEV;
+	}
+	mutex_unlock(&lm3697_pending_lock);
+	return ret ? ret : len;
+}
+static DEVICE_ATTR_RW(mtk_fb_hbm);
+
 static int ti_lmu_backlight_enable(struct ti_lmu_bl *lmu_bl, int enable)
 {
 	struct ti_lmu_bl_chip *chip = lmu_bl->chip;
@@ -1063,6 +1094,8 @@ static int ti_lmu_backlight_probe(struct platform_device *pdev)
 	mutex_unlock(&lm3697_pending_lock);
 	if (pending >= 0)
 		ti_lmu_backlight_set_brightness(pending);
+	if (!ti_hbm_dev)
+		ti_hbm_dev = camellia_hbm_add(&dev_attr_mtk_fb_hbm);
 	pr_err("[bkl] %s finish\n", __func__);
 	return 0;
 }
@@ -1071,8 +1104,13 @@ static void ti_lmu_backlight_remove(struct platform_device *pdev)
 {
 	struct ti_lmu_bl_chip *chip = platform_get_drvdata(pdev);
 
-	if (bl_chip == chip)
+	if (bl_chip == chip) {
+		camellia_hbm_remove(ti_hbm_dev, &dev_attr_mtk_fb_hbm);
+		ti_hbm_dev = NULL;
+		mutex_lock(&lm3697_pending_lock);
 		bl_chip = NULL;
+		mutex_unlock(&lm3697_pending_lock);
+	}
 	if (chip->cfg->fault_monitor_used)
 		blocking_notifier_chain_unregister(&chip->lmu->notifier,
 						   &chip->nb);

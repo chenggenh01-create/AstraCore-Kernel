@@ -35,10 +35,14 @@ def replace(source, stage, destination):
         raise ValueError("unexpected staged module set")
     metadata = {"modules.load", "modules.load.recovery", "modules.dep", "modules.alias",
                 "modules.softdep", "modules.options"}
-    pending = old | metadata
+    amp = "camellia_aw87559.ko"
+    pending = (old - {amp}) | metadata
+    archive = gzip.decompress(source.read_bytes())
+    used = {int(h[6:14], 16) for _, h, _, _ in entries(archive)}
+    inode = next(i for i in range(1, len(used) + 2) if i not in used)
     firmware = False
     with gzip.GzipFile(str(destination), "wb", compresslevel=9, mtime=0) as out:
-        for name, head, content, raw in entries(gzip.decompress(source.read_bytes())):
+        for name, head, content, raw in entries(archive):
             if name == "lib/firmware/focaltech_ts_fw_tianma.bin":
                 firmware = bool(content)
             if not name.startswith("lib/modules/"):
@@ -50,6 +54,15 @@ def replace(source, stage, destination):
             if key not in pending:
                 raise ValueError(f"unexpected or duplicate {name}")
             pending.remove(key)
+            if key == "camellia_fs1815.ko":
+                # The original #10 archive predates the second amplifier.
+                path = f"lib/modules/{amp}".encode() + b"\0"
+                data = (stage / amp).read_bytes()
+                record = (head[:6] + f"{inode:08x}".encode() + head[14:54]
+                          + f"{len(data):08x}".encode() + head[62:94]
+                          + f"{len(path):08x}".encode() + head[102:110] + path)
+                out.write(record + b"\0" * (-len(record) % 4))
+                out.write(data + b"\0" * (-len(data) % 4))
             if key == "timer-mediatek.ko":
                 if proxy not in expected:
                     continue

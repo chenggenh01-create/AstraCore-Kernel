@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0
+obj-m += camellia_aw87559/
 obj-m += camellia_fs1815/
 obj-$(CONFIG_DEVICE_MODULES_SND_SOC_MEDIATEK) += common/
 ifneq ($(wildcard $(src)/mt6853/Makefile),)

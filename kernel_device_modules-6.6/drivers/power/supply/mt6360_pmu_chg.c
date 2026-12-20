@@ -3128,8 +3128,8 @@ static int mt6360_boost_set_voltage_sel(struct regulator_dev *rdev,
 	const struct regulator_desc *desc = rdev->desc;
 	int shift = ffs(desc->vsel_mask) - 1;
 
-	return regmap_update_bits(mci->regmap, desc->enable_reg,
-				  desc->enable_mask, sel << shift);
+	return regmap_update_bits(mci->regmap, desc->vsel_reg,
+				  desc->vsel_mask, sel << shift);
 }
 
 static int mt6360_boost_get_voltage_sel(struct regulator_dev *rdev)

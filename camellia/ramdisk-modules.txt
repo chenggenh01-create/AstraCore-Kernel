@@ -19,6 +19,7 @@ camellia-ti-lmu.ko
 camellia-vcodec.ko
 camellia-xiaomi-touch.ko
 camellia_cpumaxfreq.ko
+camellia_aw87559.ko
 camellia_fs1815.ko
 camellia_goodix_fp.ko
 camellia_ion.ko

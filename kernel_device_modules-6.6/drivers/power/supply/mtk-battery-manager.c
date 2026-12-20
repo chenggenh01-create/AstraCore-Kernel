@@ -1108,6 +1108,15 @@ static int bs_psy_get_property(struct power_supply *psy,
 	switch (psp) {
 	case POWER_SUPPLY_PROP_STATUS:
 		val->intval = bs_data->bat_status;
+		if (val->intval == POWER_SUPPLY_STATUS_CHARGING &&
+		    bm->gm1->ui_soc >= 100 && !IS_ERR_OR_NULL(bs_data->chg_psy)) {
+			union power_supply_propval chg = { 0 };
+
+			if (!power_supply_get_property(bs_data->chg_psy,
+					POWER_SUPPLY_PROP_STATUS, &chg) &&
+			    chg.intval == POWER_SUPPLY_STATUS_FULL)
+				val->intval = POWER_SUPPLY_STATUS_FULL;
+		}
 		break;
 	case POWER_SUPPLY_PROP_HEALTH:
 		val->intval = bs_data->bat_health;

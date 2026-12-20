@@ -747,6 +747,31 @@ int ktd_hbm_set(enum backlight_hbm_mode hbm_mode)
 	return 0;
 }
 
+static struct device *ktd_hbm_dev;
+
+static ssize_t mtk_fb_hbm_show(struct device *dev,
+			       struct device_attribute *attr, char *buf)
+{
+	return sysfs_emit(buf, "hbm_mode:%d\n", ktd_hbm_mode);
+}
+
+static ssize_t mtk_fb_hbm_store(struct device *dev,
+				struct device_attribute *attr,
+				const char *buf, size_t len)
+{
+	int mode, ret;
+
+	ret = kstrtoint(buf, 10, &mode);
+	if (ret)
+		return ret;
+	mode = clamp(mode, (int)HBM_MODE_DEFAULT, (int)HBM_MODE_LEVEL_MAX - 1);
+	mutex_lock(&ktd_pending_lock);
+	ret = ktd_hbm_set(mode);
+	mutex_unlock(&ktd_pending_lock);
+	return ret ? ret : len;
+}
+static DEVICE_ATTR_RW(mtk_fb_hbm);
+
 int ktd3137_brightness_set(int brightness)
 {
 	LOG_DBG("%s brightness = %d\n", __func__, brightness);
@@ -1207,6 +1232,7 @@ static int ktd3137_probe(struct i2c_client *client)
 	mutex_unlock(&ktd_pending_lock);
 	if (pending >= 0)
 		ktd3137_brightness_set_workfunc(chip, pending);
+	ktd_hbm_dev = camellia_hbm_add(&dev_attr_mtk_fb_hbm);
 exit0:
 	return err;
 }
@@ -1215,6 +1241,8 @@ static void ktd3137_remove(struct i2c_client *client)
 {
 	struct ktd3137_chip *chip = i2c_get_clientdata(client);
 
+	camellia_hbm_remove(ktd_hbm_dev, &dev_attr_mtk_fb_hbm);
+	ktd_hbm_dev = NULL;
 	mutex_lock(&ktd_pending_lock);
 	bkl_chip = NULL;
 	mutex_unlock(&ktd_pending_lock);

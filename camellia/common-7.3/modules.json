@@ -1023,6 +1023,10 @@
     "kernel_device_modules-6.6",
     "drivers/misc/camellia_cpumaxfreq/camellia_cpumaxfreq.ko"
   ],
+  "camellia_aw87559.ko": [
+    "kernel_device_modules-6.6",
+    "sound/soc/mediatek/camellia_aw87559/camellia_aw87559.ko"
+  ],
   "camellia_fs1815.ko": [
     "kernel_device_modules-6.6",
     "sound/soc/mediatek/camellia_fs1815/camellia_fs1815.ko"

@@ -1603,10 +1603,46 @@ void fgr_time_handler(struct mtk_battery *gm)
 		}
 	}
 
-	if (algo->low_tracking_enable)
+	if (algo->full_tracking_enable) {
+		if (is_charger_exist)
+			algo->ui_soc = min(algo->ui_soc + 100, 10000);
+		if (!is_charger_exist || algo->ui_soc >= 10000)
+			algo->full_tracking_enable = 0;
+	}
+
+	if (algo->low_tracking_enable || algo->full_tracking_enable)
 		set_fg_time(gm, gm->fg_cust_data.discharge_tracking_time);
 	else
 		set_fg_time(gm, 0);
+}
+
+static void fgr_chr_full_handler(struct mtk_battery *gm)
+{
+	struct mtk_battery_algo *algo = &gm->algo;
+	int vbat = 0, car = 0, d0_soc;
+
+	if (!get_charger_exist() ||
+	    gauge_get_property_control(gm, GAUGE_PROP_BATTERY_VOLTAGE, &vbat, 0) < 0 ||
+	    vbat < 4300 ||
+	    gauge_get_property(gm, GAUGE_PROP_COULOMB, &car) < 0)
+		return;
+
+	fgr_update_quse(gm, 1);
+	if (algo->quse_tb1 <= 0)
+		return;
+	d0_soc = clamp(10000 - car * 10000 / algo->quse_tb1, 0, 10000);
+	Set_fg_c_d0_by_ocv(gm, SOC_to_OCV_c(gm, d0_soc));
+	fgr_update_c_dod(gm);
+	fgr_set_soc_by_vc_mode(gm);
+	algo->low_tracking_enable = 0;
+
+	if (algo->ui_soc < 10000 && !algo->full_tracking_enable) {
+		algo->full_tracking_enable = 1;
+		set_fg_time(gm, gm->fg_cust_data.discharge_tracking_time);
+	}
+
+	bm_err(gm, "[%s] vbat %d car %d soc %d ui_soc %d\n",
+		__func__, vbat, algo->car, algo->soc, algo->ui_soc);
 }
 
 void fgr_vbat2_h_int_handler(struct mtk_battery *gm)
@@ -1691,6 +1727,13 @@ void do_fg_algo(struct mtk_battery *gm, unsigned int intr_num)
 	case FG_INTR_SHUTDOWN:
 		fgr_shutdown_int_handler(gm);
 		fgr_int_end_flow(gm, FG_INTR_SHUTDOWN);
+		break;
+	case FG_INTR_CHARGER_IN:
+		gm->algo.full_tracking_enable = 0;
+		break;
+	case FG_INTR_CHR_FULL:
+		fgr_chr_full_handler(gm);
+		fgr_int_end_flow(gm, FG_INTR_CHR_FULL);
 		break;
 	case FG_INTR_DLPT_SD:
 		fgr_dlpt_sd_handler(gm);
