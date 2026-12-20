@@ -1,0 +1,41 @@
+name: Camellia Common 7.3
+on:
+  workflow_dispatch:
+  push:
+    branches: ['7.3']
+    paths:
+      - '.github/workflows/camellia.yml'
+      - 'camellia/**'
+      - 'kernel_device_modules-6.6/**'
+      - 'vendor/mediatek/**'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build Google Common and Camellia modules
+        run: |
+          mkdir -p "$RUNNER_TEMP/camellia"
+          docker run --rm -v "$GITHUB_WORKSPACE:/src" -w /src \
+            -v "$RUNNER_TEMP/camellia:/work" alpine:3.25 sh -ec '
+              apk add --no-cache bash build-base linux-headers bc bison flex git perl python3 py3-elftools kmod openssl openssl-dev elfutils-dev zlib-dev zstd xz tar coreutils findutils diffutils rsync clang23 clang23-libclang llvm23 lld23 pahole rust rust-src rust-bindgen
+              exec bash camellia/common-7.3/ci.sh
+            '
+      - uses: actions/upload-artifact@v4
+        with:
+          name: camellia-7.3-${{ github.sha }}
+          path: ${{ runner.temp }}/camellia/dist/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: build-logs-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/camellia/*.log
+            ${{ runner.temp }}/camellia/vendor/*.log
