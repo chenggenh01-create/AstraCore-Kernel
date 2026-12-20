@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
+export PATH="/usr/lib/llvm23/bin:$PATH"
+for tool in clang ld.lld llvm-ar llvm-nm llvm-objcopy llvm-strip llvm-readelf; do
+    command -v "$tool"
+done
 export WORK=/work JOBS=$(nproc)
 export LIBCLANG_PATH=/usr/lib RUST_LIB_SRC=/usr/src/rust/library
 git config --global --add safe.directory /src
