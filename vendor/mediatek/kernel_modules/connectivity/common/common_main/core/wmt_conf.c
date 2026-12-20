@@ -608,6 +608,15 @@ INT32 wmt_conf_read_file(VOID)
 		osal_memset(&gDevWmt.cWmtcfgName[0], 0, osal_sizeof(gDevWmt.cWmtcfgName));
 
 		osal_strncat(&(gDevWmt.cWmtcfgName[0]), CUST_CFG_WMT_SOC, osal_sizeof(CUST_CFG_WMT_SOC));
+#ifdef CAMELLIA_WMT_CONFIG
+		/* This board profile is compiled only for the Camellia SoC transport. */
+		ret = wmt_conf_parse(&gDevWmt, (PINT8)camellia_wmt, sizeof(camellia_wmt));
+		if (!ret) {
+			gDevWmt.rWmtGenConf.cfgExist = 1;
+			WMT_INFO_FUNC("Camellia WMT board configuration ready\n");
+		}
+		return ret;
+#endif
 	}
 
 	if (!osal_strlen(&(gDevWmt.cWmtcfgName[0]))) {

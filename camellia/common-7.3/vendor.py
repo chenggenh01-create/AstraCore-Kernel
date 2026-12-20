@@ -8,6 +8,8 @@ import subprocess as sp
 import sys
 from pathlib import Path
 
+from board_data import board_flags
+
 phase, common, work, jobs = sys.argv[1:]
 here = Path(__file__).resolve().parent
 repo = here.parents[1]
@@ -124,7 +126,7 @@ if phase == "mtk":
     targets = [
         p for n, (r, p) in manifest.items() if r == dm and n != "timer-mediatek.ko"
     ]
-    sp.run(args + targets, check=True)
+    sp.run(args + board_flags(v) + targets, check=True)
     sys.exit(0)
 
 
@@ -146,6 +148,8 @@ def build_one(n, rel, p):
         "-j" + jobs,
         "-k",
     ]
+    if rel.endswith("/connectivity/common"):
+        args += board_flags(v)
     opt = "-include " + str(cfg)
     if rel.endswith("/gpu"):
         opt += " -Wno-error=missing-prototypes -Wno-error=missing-declarations"

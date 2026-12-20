@@ -1,5 +1,13 @@
 # Camellia / Android 18 common 7.3 换机构建
 
+## test10 离线候选版，FT8722 声音和无线初始化
+
+基于 test09，保留同一官方 Image、DTB、120 秒启动诊断和 SELinux 设置。旧系统日志曾记录 FS1815 和 WMT 配置读取失败。当前设备报告无声、Wi-Fi 和蓝牙不可用，仍需 test09 / test10 同机日志确认原因。
+
+构建前可设置 `CAMELLIA_BOARD_DATA` 为该机已核对的 vendor/firmware 目录，含 `fs1815.fsm` 和 `WMT_SOC.cfg`。board_data.py 按 SHA256 绑定两份板级数据，任何不匹配都会终止构建。未设置时保留原来的外部读取路径。启用时，FS1815 同步初始化和 SoC WMT 初始化使用随模块编译的配置，仍由原驱动执行预设 CRC 和配置解析。其他无线固件、校准和连接路径均需实机验证。
+
+本次本地构建用原版 common 源码和 modules_prepare，从 test09 Image 和 KO 的实际导出表恢复符号、命名空间和 CRC，逐项核对原包 16708 个导入后重编两个模块。因无原始 vmlinux，两个新模块跳过 BTF 生成。重打包复核 272 个模块、16709 项导入、1737 条硬依赖和 19 条可满足软依赖。test10 大小 65443840 字节，SHA256 为 `4712cf33046c03b518907a5499fde32957d6ddd154252ec2041fbeccc8e1bf06`。尚未刷入。需测试本机扬声器、听筒、Wi-Fi 实际联网和蓝牙配对及音频。
+
 ## test09 实机启动记录
 
 2026-12-13，用户确认 Redmi Note 10 5G（MT6833，天马 FT8722）使用 test09 成功启动 Android。Google Common 7.3.1-4k 源码未改动。此次启动不代表所有外设和多次冷启动均已验证。此前一次复位原因未确定，早期日志显示 UI SOC 87%，触摸初始化及固件校验成功。

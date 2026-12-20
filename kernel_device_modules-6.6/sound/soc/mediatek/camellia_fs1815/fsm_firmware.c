@@ -111,6 +111,14 @@ int fsm_firmware_init_sync(char *fw_name)
 	}
 
 	g_fsm_fw_init = 0;
+#ifdef CAMELLIA_FS1815_CONFIG
+	if (!strcmp(fw_name, "fs1815.fsm")) {
+		ret = fsm_parse_preset(camellia_fs1815, sizeof(camellia_fs1815));
+		if (!ret)
+			g_fsm_fw_init = 1;
+		return ret;
+	}
+#endif
 	pr_info("loading %s in sync mode", fw_name);
 	ret = request_firmware(&fw_cont, fw_name, dev);
 	if (ret) {
