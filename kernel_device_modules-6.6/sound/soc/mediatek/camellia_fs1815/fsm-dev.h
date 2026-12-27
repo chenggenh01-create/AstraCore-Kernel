@@ -774,6 +774,8 @@ struct fsm_misc_args {
 };
 #endif
 
+struct gpio_desc;
+
 struct fsm_dev {
 	struct i2c_client *i2c;
 #if defined(CONFIG_FSM_REGMAP)
@@ -818,7 +820,7 @@ struct fsm_dev {
 	uint16_t is1820    : 1;
 	uint16_t is1958    : 1;
 
-	int rst_gpio;
+	struct gpio_desc *reset;
 	int irq_gpio;
 	int id;
 	int spkr;

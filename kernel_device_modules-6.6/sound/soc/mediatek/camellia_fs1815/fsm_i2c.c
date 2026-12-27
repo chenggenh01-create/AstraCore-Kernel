@@ -5,6 +5,7 @@
 #include <linux/module.h>
 #include <linux/moduleparam.h>
 #include <linux/gpio.h>
+#include <linux/gpio/consumer.h>
 #include <linux/i2c.h>
 #include <linux/platform_device.h>
 #include <linux/power_supply.h>
@@ -255,20 +256,21 @@ int fsm_get_amb_tempr(void)
 static int fsm_ext_reset(fsm_dev_t *fsm_dev)
 {
 	fsm_config_t *cfg = fsm_get_config();
+	int ret;
 
-	if (!cfg || !fsm_dev) {
+	if (!cfg || !fsm_dev)
 		return -EINVAL;
-	}
-	if (cfg->reset_chip) {
+	if (cfg->reset_chip || !fsm_dev->reset)
 		return 0;
-	}
-	if (gpio_is_valid(fsm_dev->rst_gpio)) {
-		gpio_set_value(fsm_dev->rst_gpio, 0);
-		fsm_delay_ms(10); // mdelay
-		gpio_set_value(fsm_dev->rst_gpio, 1);
-		fsm_delay_ms(1); // mdelay
-		cfg->reset_chip = true;
-	}
+
+	ret = gpiod_set_value_cansleep(fsm_dev->reset, 1);
+	if (ret)
+		return ret;
+	fsm_delay_ms(10);
+	ret = gpiod_set_value_cansleep(fsm_dev->reset, 0);
+	if (ret)
+		return ret;
+	fsm_delay_ms(1);
 
 	return 0;
 }
@@ -366,15 +368,12 @@ static int fsm_parse_dts(struct i2c_client *i2c, fsm_dev_t *fsm_dev)
 		return -EINVAL;
 	}
 
-	fsm_dev->rst_gpio = of_get_named_gpio(np, "fsm,rst-gpio", 0);
-	if (fsm_dev->rst_gpio == -EPROBE_DEFER)
-		return -EPROBE_DEFER;
-	if (gpio_is_valid(fsm_dev->rst_gpio)) {
-		ret = devm_gpio_request_one(&i2c->dev, fsm_dev->rst_gpio,
-			GPIOF_OUT_INIT_LOW, "FS16XX_RST");
-		if (ret)
-			return ret;
-	}
+	/* Use the GPIO descriptor so Common can route the shared reset. */
+	fsm_dev->reset = devm_gpiod_get_optional(&i2c->dev, "fsm,rst",
+						 GPIOD_OUT_HIGH);
+	if (IS_ERR(fsm_dev->reset))
+		return dev_err_probe(&i2c->dev, PTR_ERR(fsm_dev->reset),
+				     "cannot request amplifier reset\n");
 	fsm_dev->irq_gpio = of_get_named_gpio(np, "fsm,irq-gpio", 0);
 	if (gpio_is_valid(fsm_dev->irq_gpio)) {
 		ret = devm_gpio_request_one(&i2c->dev, fsm_dev->irq_gpio,
@@ -437,8 +436,9 @@ static int fsm_i2c_probe(struct i2c_client *i2c)
 #endif
 
 	fsm_vddd_on(&i2c->dev);
-	fsm_ext_reset(fsm_dev);
-	ret = fsm_probe(fsm_dev, i2c->addr);
+	ret = fsm_ext_reset(fsm_dev);
+	if (!ret)
+		ret = fsm_probe(fsm_dev, i2c->addr);
 	if (ret) {
 		dev_err(&i2c->dev, "detect device failed");
 #if defined(CONFIG_FSM_REGMAP)
@@ -448,6 +448,8 @@ static int fsm_i2c_probe(struct i2c_client *i2c)
 		fsm_vddd_off();
 		return ret;
 	}
+	if (fsm_dev->reset)
+		cfg->reset_chip = true;
 	fsm_dev->id = cfg->dev_count - 1;
 	i2c_set_clientdata(i2c, fsm_dev);
 	pr_addr(info, "index:%d", fsm_dev->id);
