@@ -121,6 +121,7 @@ if len(order)!=len(dep) or len(byname)!=len(dep):
     raise ValueError("incomplete or ambiguous module order")
 open(d+'/modules.load','w').write('\n'.join(order)+'\n')
 PY
+python3 "$ROOT/camellia/common-7.3/module_order.py" "$M"
 if (( astra10 )); then
     cmp "$W/stock/dtb" "$W/camellia73.dtb"
     if [[ ${CAMELLIA_FT8722_ONLY:-0} == 1 ]]; then

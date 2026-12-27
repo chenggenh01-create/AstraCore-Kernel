@@ -4,6 +4,8 @@ import gzip
 import sys
 from pathlib import Path
 
+from module_order import validate_stage
+
 
 def entries(data):
     pos = 0
@@ -26,6 +28,7 @@ def entries(data):
 
 
 def replace(source, stage, destination):
+    validate_stage(stage)
     old = set((Path(__file__).parents[1] / "ramdisk-modules.txt").read_text().split())
     expected = old - {"timer-mediatek.ko"}
     proxy = "gpio-shared-proxy.ko"
