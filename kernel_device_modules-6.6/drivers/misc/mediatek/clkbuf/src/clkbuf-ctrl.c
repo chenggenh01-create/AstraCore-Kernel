@@ -228,7 +228,7 @@ static struct clkbuf_dts *parse_dt(struct platform_device *pdev)
 	struct device_node *clkbuf_node;
 	struct clkbuf_dts *array = NULL, *head;
 	const struct of_device_id *match;
-	int size = 0, nums = 0;
+	int size = 0, nums = 0, ret, i;
 	struct clkbuf_dts *(**parse_dts_call)(
 		struct clkbuf_dts *, struct device_node *, int) = parse_sub_dts;
 
@@ -257,6 +257,13 @@ static struct clkbuf_dts *parse_dt(struct platform_device *pdev)
 
 	while (*parse_dts_call != NULL) {
 		array = (*parse_dts_call)(array, clkbuf_node, nums);
+		if (IS_ERR_OR_NULL(array)) {
+			ret = array ? PTR_ERR(array) : -ENODEV;
+			for (i = 0; i < nums; i++)
+				kfree(head[i].init_dts_cmd.xo_dts_cmd);
+			kfree(head);
+			return ERR_PTR(ret);
+		}
 		parse_dts_call++;
 	}
 
