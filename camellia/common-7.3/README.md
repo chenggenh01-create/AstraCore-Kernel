@@ -1,5 +1,13 @@
 # Camellia / Android 18 common 7.3 换机构建
 
+## SELinux 固件读取兼容与音频防崩溃
+
+Android 16 设备策略已确认包含 `system` 类，但没有 `firmware_load`，且拒绝未知权限。内核现在只在当前 SID 为 kernel、且已加载策略确实缺少该权限时，回退到原有文件读取授权检查；文件仍须通过 `FILE__READ`，其他 SID 和支持新权限的策略继续走原 AVC 检查。该兼容覆盖 WMT、FS1815 和 AW87559 等内核固件请求。
+
+旧启动记录还出现 `mt_sgen_event` 对空 PMIC regmap 写入并崩溃。MT6359 codec 在父设备或 regmap 未就绪时会延后 probe；DAPM 回调也会拒绝无效 regmap，避免空指针重启。这个保护要与 Android 播放/录音测试一起验证，不能单凭编译通过判定声音已恢复。
+
+GitHub Actions 对 `7.3` 和 `fix/**` 分支都构建固定 Google Common 7.3.1 源码及当前 7.3 配套模块。
+
 ## test10 离线候选版，FT8722 声音和无线初始化
 
 基于 test09，保留同一官方 Image、DTB、120 秒启动诊断和 SELinux 设置。旧系统日志曾记录 FS1815 和 WMT 配置读取失败。当前设备报告无声、Wi-Fi 和蓝牙不可用，仍需 test09 / test10 同机日志确认原因。

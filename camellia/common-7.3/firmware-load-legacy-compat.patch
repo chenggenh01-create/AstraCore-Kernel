@@ -1,0 +1,59 @@
+--- a/security/selinux/hooks.c
++++ b/security/selinux/hooks.c
+@@ -4512,6 +4512,11 @@
+ 	u32 sid = current_sid();
+ 	int rc;
+ 
++	/* Old Android policies authorize firmware with normal file permissions. */
++	if (requested == SYSTEM__FIRMWARE_LOAD && sid == SECINITSID_KERNEL &&
++	    !security_policy_has_firmware_load())
++		return file ? file_has_perm(current_cred(), file, FILE__READ) : 0;
++
+ 	if (file == NULL)
+ 		return avc_has_perm(sid, sid, SECCLASS_SYSTEM, requested, NULL);
+ 
+--- a/security/selinux/include/security.h
++++ b/security/selinux/include/security.h
+@@ -342,6 +342,7 @@
+ 			     char ***perms, u32 *nperms);
+ int security_get_reject_unknown(void);
+ int security_get_allow_unknown(void);
++bool security_policy_has_firmware_load(void);
+ 
+ #define SECURITY_FS_USE_XATTR	 1 /* use xattr */
+ #define SECURITY_FS_USE_TRANS	 2 /* use transition SIDs, e.g. devpts/tmpfs */
+--- a/security/selinux/ss/services.c
++++ b/security/selinux/ss/services.c
+@@ -3459,6 +3459,31 @@
+ 	return value;
+ }
+ 
++/*
++ * Query the loaded policy, not a cached global: a reload can introduce the
++ * firmware_load permission.  Before initialization, or without the system
++ * class, keep the normal AVC path rather than enabling compatibility.
++ */
++bool security_policy_has_firmware_load(void)
++{
++	struct selinux_policy *policy;
++	u16 tclass;
++	bool has_perm = true;
++
++	rcu_read_lock();
++	if (!selinux_initialized())
++		goto out;
++
++	policy = rcu_dereference(selinux_state.policy);
++	tclass = string_to_security_class(&policy->policydb, "system");
++	if (tclass)
++		has_perm = !!string_to_av_perm(&policy->policydb, tclass,
++					     "firmware_load");
++out:
++	rcu_read_unlock();
++	return has_perm;
++}
++
+ int security_get_allow_unknown(void)
+ {
+ 	struct selinux_policy *policy;
+

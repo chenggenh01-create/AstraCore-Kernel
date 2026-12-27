@@ -1076,6 +1076,12 @@ static int mt_sgen_event(struct snd_soc_dapm_widget *w,
 	struct snd_soc_component *cmpnt = snd_soc_dapm_to_component(w->dapm);
 	struct mt6359_priv *priv = snd_soc_component_get_drvdata(cmpnt);
 
+	if (!priv || IS_ERR_OR_NULL(priv->regmap)) {
+		dev_err(cmpnt->dev, "%s: PMIC regmap unavailable; skipping DAPM event\n",
+			__func__);
+		return -ENODEV;
+	}
+
 	dev_dbg(priv->dev, "%s(), event = 0x%x\n", __func__, event);
 
 	switch (event) {
@@ -6778,6 +6784,10 @@ static int mt6359_platform_driver_probe(struct platform_device *pdev)
 	dev_info(&pdev->dev, "%s(), dev name %s\n",
 		 __func__, dev_name(&pdev->dev));
 
+	if (!mt6397)
+		return dev_err_probe(&pdev->dev, -EPROBE_DEFER,
+				     "PMIC parent data is not ready\n");
+
 	priv = devm_kzalloc(&pdev->dev, sizeof(*priv), GFP_KERNEL);
 	if (!priv)
 		return -ENOMEM;
@@ -6785,6 +6795,9 @@ static int mt6359_platform_driver_probe(struct platform_device *pdev)
 	priv->regmap = mt6397->regmap;
 	if (IS_ERR(priv->regmap))
 		return PTR_ERR(priv->regmap);
+	if (!priv->regmap)
+		return dev_err_probe(&pdev->dev, -EPROBE_DEFER,
+				     "PMIC regmap is not ready\n");
 
 	dev_set_drvdata(&pdev->dev, priv);
 	priv->dev = &pdev->dev;

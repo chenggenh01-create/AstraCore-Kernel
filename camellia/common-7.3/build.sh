@@ -22,7 +22,16 @@ kernel)
     fi
     [[ $(git -C "$common" rev-parse HEAD) == "$commit" ]] || { echo "Wrong common commit" >&2; exit 1; }
     [[ $(git -C "$common" rev-parse HEAD^{tree}) == 31823f80c92122a54373b2c0bb6eef1cbe56fa90 ]] || exit 1
-    [[ -z $(git -C "$common" status --porcelain) ]] || { echo "Use a clean common checkout" >&2; exit 1; }
+    compat_patch="$here/firmware-load-legacy-compat.patch"
+    if git -C "$common" apply --reverse --check "$compat_patch" >/dev/null 2>&1; then
+        expected=$' M security/selinux/hooks.c\n M security/selinux/include/security.h\n M security/selinux/ss/services.c'
+        actual=$(git -C "$common" status --short --untracked-files=normal)
+        [[ "$actual" == "$expected" ]] || { echo "Unexpected changes in Common checkout" >&2; exit 1; }
+    else
+        [[ -z $(git -C "$common" status --porcelain) ]] || { echo "Use a clean common checkout" >&2; exit 1; }
+        git -C "$common" apply --check "$compat_patch"
+        git -C "$common" apply "$compat_patch"
+    fi
     mkdir -p "$out"
     build=(make -C "$common" O="$out" ARCH=arm64 LLVM=1 LLVM_IAS=1 -j"$jobs")
     "${build[@]}" rustavailable
