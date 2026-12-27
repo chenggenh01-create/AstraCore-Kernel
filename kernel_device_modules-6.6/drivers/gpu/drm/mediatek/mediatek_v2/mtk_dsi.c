@@ -1330,6 +1330,8 @@ static void mtk_dsi_cphy_timconfig_v1(struct mtk_dsi *dsi, void *handle)
 	struct mtk_dsi_phy_timcon *phy_timcon = NULL;
 	u32 lpx = 0, hs_prpr = 0, hs_zero = 0, hs_trail = 0;
 	u32 ta_get = 0, ta_sure = 0, ta_go = 0, da_hs_exit = 0;
+	u32 clk_zero = 0, clk_trail = 0, da_hs_sync = 0;
+	u32 clk_hs_prpr = 0, clk_hs_exit = 0, clk_hs_post = 0;
 	u32 ui = 0, cycle_time = 0;
 	u32 value = 0;
 	struct mtk_ddp_comp *comp = &dsi->ddp_comp;
@@ -1341,27 +1343,22 @@ static void mtk_dsi_cphy_timconfig_v1(struct mtk_dsi *dsi, void *handle)
 		return;
 	}
 
-	ui = (1000 / dsi->data_rate > 0) ? 1000 / dsi->data_rate : 1;
-	cycle_time = 7000 / dsi->data_rate;
-
-	/* spec. lpx > 50ns */
-	lpx = NS_TO_CYCLE(75, cycle_time) + 1;
-	/* spec.  38ns < hs_prpr < 95ns */
-	hs_prpr = NS_TO_CYCLE(64, cycle_time) + 1;
-	/* spec.  7ui < hs_zero(prebegin) < 448ui */
-	hs_zero = NS_TO_CYCLE((336 * ui), cycle_time);
-
-	/* spec.  7ui < hs_trail(post) < 224ui */
-	hs_trail = NS_TO_CYCLE((203 * ui), cycle_time);
-
-	/* spec. ta_get = 5*lpx */
-	ta_get = 5 * lpx;
-	/* spec. ta_sure = 1.5*lpx */
-	ta_sure = 3 * lpx / 2;
-	/* spec. ta_go = 4*lpx */
-	ta_go = 4 * lpx;
-	/* spec. da_hs_exit > 100ns */
-	da_hs_exit = NS_TO_CYCLE(125, cycle_time) + 1;
+	ui = 1000 / dsi->data_rate + 0x01;
+	cycle_time = 8000 / dsi->data_rate + 0x01;
+	lpx = NS_TO_CYCLE(dsi->data_rate * 0x4B, 0x1B58) + 0x1;
+	hs_prpr = NS_TO_CYCLE(NS_TO_CYCLE(dsi->data_rate, 2) * 101, 0x1B58) + 0x1;
+	hs_zero = 0x30;
+	hs_trail = 0x20;
+	ta_get = 5 * NS_TO_CYCLE(0x55, cycle_time);
+	ta_sure = 3 * NS_TO_CYCLE(0x55, cycle_time) / 2;
+	ta_go = 4 * NS_TO_CYCLE(0x55, cycle_time);
+	da_hs_exit = NS_TO_CYCLE(NS_TO_CYCLE(dsi->data_rate, 2) * 225, 0x1B58) + 0x1;
+	clk_zero = NS_TO_CYCLE(0x190, cycle_time);
+	clk_trail = NS_TO_CYCLE(0x60, cycle_time) + 0x1;
+	da_hs_sync = 0x1;
+	clk_hs_prpr = NS_TO_CYCLE(0x40, cycle_time);
+	clk_hs_exit = 2 * lpx;
+	clk_hs_post = NS_TO_CYCLE(0x60 + 0x34 * ui, cycle_time);
 
 	if (!(dsi->ext && dsi->ext->params))
 		goto CONFIG_REG;
@@ -1377,6 +1374,12 @@ static void mtk_dsi_cphy_timconfig_v1(struct mtk_dsi *dsi, void *handle)
 	ta_sure = CHK_SWITCH(phy_timcon->ta_sure, ta_sure);
 	ta_go = CHK_SWITCH(phy_timcon->ta_go, ta_go);
 	da_hs_exit = CHK_SWITCH(phy_timcon->da_hs_exit, da_hs_exit);
+	clk_zero = CHK_SWITCH(phy_timcon->clk_zero, clk_zero);
+	clk_trail = CHK_SWITCH(phy_timcon->clk_trail, clk_trail);
+	da_hs_sync = CHK_SWITCH(phy_timcon->da_hs_sync, da_hs_sync);
+	clk_hs_prpr = CHK_SWITCH(phy_timcon->clk_hs_prpr, clk_hs_prpr);
+	clk_hs_exit = CHK_SWITCH(phy_timcon->clk_hs_exit, clk_hs_exit);
+	clk_hs_post = CHK_SWITCH(phy_timcon->clk_hs_post, clk_hs_post);
 
 CONFIG_REG:
 	//MIPI_TX_MT6983
@@ -1395,7 +1398,7 @@ CONFIG_REG:
 		da_hs_exit = (da_hs_exit % 2) ? da_hs_exit : da_hs_exit + 1; //must be odd
 	}
 
-	dsi->data_phy_cycle = hs_prpr + hs_zero + da_hs_exit + lpx + 5;
+	dsi->data_phy_cycle = hs_prpr + hs_zero + da_hs_exit + lpx + 4;
 
 	value = REG_FLD_VAL(FLD_LPX, lpx)
 		| REG_FLD_VAL(FLD_HS_PREP, hs_prpr)
@@ -1417,6 +1420,25 @@ CONFIG_REG:
 			comp->regs_pa + DSI_PHY_TIMECON1(dsi->driver_data), value, ~0);
 	else
 		writel(value, dsi->regs + DSI_PHY_TIMECON1(dsi->driver_data));
+
+	value = REG_FLD_VAL(FLD_DA_HS_SYNC, da_hs_sync)
+		| REG_FLD_VAL(FLD_CLK_HS_ZERO, clk_zero)
+		| REG_FLD_VAL(FLD_CLK_HS_TRAIL, clk_trail);
+	if (handle)
+		cmdq_pkt_write((struct cmdq_pkt *)handle, comp->cmdq_base,
+			comp->regs_pa + DSI_PHY_TIMECON2(dsi->driver_data), value, ~0);
+	else
+		writel(value, dsi->regs + DSI_PHY_TIMECON2(dsi->driver_data));
+
+	value = REG_FLD_VAL(FLD_CLK_HS_PREP, clk_hs_prpr)
+		| REG_FLD_VAL(FLD_CLK_HS_POST, clk_hs_post)
+		| REG_FLD_VAL(FLD_CLK_HS_EXIT, clk_hs_exit);
+	if (handle)
+		cmdq_pkt_write((struct cmdq_pkt *)handle, comp->cmdq_base,
+			comp->regs_pa + DSI_PHY_TIMECON3(dsi->driver_data), value, ~0);
+	else
+		writel(value, dsi->regs + DSI_PHY_TIMECON3(dsi->driver_data));
+
 	if (handle)
 		cmdq_pkt_write((struct cmdq_pkt *)handle, comp->cmdq_base,
 			comp->regs_pa + DSI_CPHY_CON0(dsi->driver_data), 0x012c0003, ~0);

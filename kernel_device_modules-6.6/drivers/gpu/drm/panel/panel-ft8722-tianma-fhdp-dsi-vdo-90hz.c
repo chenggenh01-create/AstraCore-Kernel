@@ -493,6 +493,22 @@ static const struct drm_display_mode refresh_50_mode = {
 
 #if defined(CONFIG_MTK_PANEL_EXT)
 static struct mtk_panel_params ext_params = {
+	.phy_timcon = {
+		.lpx = 12,
+		.hs_prpr = 8,
+		.hs_zero = 48,
+		.hs_trail = 32,
+		.ta_go = 48,
+		.ta_sure = 18,
+		.ta_get = 60,
+		.da_hs_exit = 18,
+		.da_hs_sync = 6,
+		.clk_zero = 50,
+		.clk_trail = 13,
+		.clk_hs_prpr = 8,
+		.clk_hs_post = 18,
+		.clk_hs_exit = 24,
+	},
 	.pll_clk = 538,
 	.vfp_low_power = 2032,
 	.cust_esd_check = 1,
@@ -532,6 +548,22 @@ static struct mtk_panel_params ext_params = {
 };
 
 static struct mtk_panel_params ext_params_90hz = {
+	.phy_timcon = {
+		.lpx = 12,
+		.hs_prpr = 8,
+		.hs_zero = 48,
+		.hs_trail = 32,
+		.ta_go = 48,
+		.ta_sure = 18,
+		.ta_get = 60,
+		.da_hs_exit = 18,
+		.da_hs_sync = 6,
+		.clk_zero = 50,
+		.clk_trail = 13,
+		.clk_hs_prpr = 8,
+		.clk_hs_post = 18,
+		.clk_hs_exit = 24,
+	},
 	.pll_clk = 538,
 	.vfp_low_power = 2032,
 	.cust_esd_check = 1,
@@ -571,6 +603,22 @@ static struct mtk_panel_params ext_params_90hz = {
 };
 
 static struct mtk_panel_params ext_params_50hz = {
+	.phy_timcon = {
+		.lpx = 12,
+		.hs_prpr = 8,
+		.hs_zero = 48,
+		.hs_trail = 32,
+		.ta_go = 48,
+		.ta_sure = 18,
+		.ta_get = 60,
+		.da_hs_exit = 18,
+		.da_hs_sync = 6,
+		.clk_zero = 50,
+		.clk_trail = 13,
+		.clk_hs_prpr = 8,
+		.clk_hs_post = 18,
+		.clk_hs_exit = 24,
+	},
 	.pll_clk = 538,
 	.vfp_low_power = 0,
 	.cust_esd_check = 1,
@@ -610,6 +658,22 @@ static struct mtk_panel_params ext_params_50hz = {
 };
 
 static struct mtk_panel_params ext_params_30hz = {
+	.phy_timcon = {
+		.lpx = 12,
+		.hs_prpr = 8,
+		.hs_zero = 48,
+		.hs_trail = 32,
+		.ta_go = 48,
+		.ta_sure = 18,
+		.ta_get = 60,
+		.da_hs_exit = 18,
+		.da_hs_sync = 6,
+		.clk_zero = 50,
+		.clk_trail = 13,
+		.clk_hs_prpr = 8,
+		.clk_hs_post = 18,
+		.clk_hs_exit = 24,
+	},
 	.pll_clk = 538,
 	.vfp_low_power = 0,
 	.cust_esd_check = 1,

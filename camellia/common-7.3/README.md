@@ -1,5 +1,9 @@
 # Camellia / Android 18 common 7.3 换机构建
 
+## FT8722 C-PHY 与 AW87559 接线修正
+
+按 6.6 提交 `1fde961` 移植 FT8722 面板使用的 C-PHY 时序。该修复让 DSI 写入 `TIMECON2/3`，并使用与 camellia 原厂链路相同的时序值，针对 30 Hz 静态画面出现纵向颗粒的现象。另将 AW87559 节点的复位 GPIO 属性改成驱动 consumer API 对应的 `reset-gpios`。AW87559 预设驱动已在分支中，需用手机复测实际探测、外放和屏幕刷新率切换。
+
 ## SELinux 固件读取兼容与音频防崩溃
 
 Android 16 设备策略已确认包含 `system` 类，但没有 `firmware_load`，且拒绝未知权限。内核现在只在当前 SID 为 kernel、且已加载策略确实缺少该权限时，回退到原有文件读取授权检查；文件仍须通过 `FILE__READ`，无文件的请求、其他 SID 和支持新权限的策略继续走原 AVC 检查。该兼容覆盖 WMT、FS1815 和 AW87559 等内核固件请求。

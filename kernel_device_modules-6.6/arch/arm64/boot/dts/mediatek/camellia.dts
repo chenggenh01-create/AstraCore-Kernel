@@ -424,7 +424,7 @@
 	aw87559_pa_58@58 {
 		compatible = "awinic,aw87559_pa";
 		reg = <0x58>;
-		reset-gpio = <&pio 139 0>;
+		reset-gpios = <&pio 139 0>;
 		monitor-flag = <1>;
 		pa-channel = < 0 >;
 		actflag-gain-array = < 0x00 0x08 0x08 0x08 0x00 >;
