@@ -2,7 +2,7 @@
 
 ## SELinux 固件读取兼容与音频防崩溃
 
-Android 16 设备策略已确认包含 `system` 类，但没有 `firmware_load`，且拒绝未知权限。内核现在只在当前 SID 为 kernel、且已加载策略确实缺少该权限时，回退到原有文件读取授权检查；文件仍须通过 `FILE__READ`，其他 SID 和支持新权限的策略继续走原 AVC 检查。该兼容覆盖 WMT、FS1815 和 AW87559 等内核固件请求。
+Android 16 设备策略已确认包含 `system` 类，但没有 `firmware_load`，且拒绝未知权限。内核现在只在当前 SID 为 kernel、且已加载策略确实缺少该权限时，回退到原有文件读取授权检查；文件仍须通过 `FILE__READ`，无文件的请求、其他 SID 和支持新权限的策略继续走原 AVC 检查。该兼容覆盖 WMT、FS1815 和 AW87559 等内核固件请求。
 
 旧启动记录还出现 `mt_sgen_event` 对空 PMIC regmap 写入并崩溃。MT6359 codec 在父设备或 regmap 未就绪时会延后 probe；DAPM 回调也会拒绝无效 regmap，避免空指针重启。这个保护要与 Android 播放/录音测试一起验证，不能单凭编译通过判定声音已恢复。
 
