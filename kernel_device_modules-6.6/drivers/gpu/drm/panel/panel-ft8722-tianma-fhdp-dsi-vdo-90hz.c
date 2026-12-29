@@ -255,7 +255,7 @@ static int ft_tianma_unprepare(struct drm_panel *panel)
 	if (!ctx->prepared)
 		return 0;
 
-	if (CAMELLIA_SYM_READ(esd_flag)) {
+	if (CAMELLIA_SYM_READ(esd_flag) || camellia_is_recovery_boot()) {
 		pr_info("%s, Now esd_flag = %d\n", __func__, CAMELLIA_SYM_READ(esd_flag));
 		CAMELLIA_SYM_CALL(fts_ts_tp_suspend);
 	}
@@ -361,7 +361,7 @@ static int ft_tianma_prepare(struct drm_panel *panel)
 	// shifan@bsp.tp 20191226 add for loading tp fw when screen lighting on
 	CAMELLIA_SYM_CALL(lcd_queue_load_tp_fw);
 #endif
-	if (CAMELLIA_SYM_READ(esd_flag)) {
+	if (CAMELLIA_SYM_READ(esd_flag) || camellia_is_recovery_boot()) {
 		pr_info("%s, Now esd_flag = %d\n", __func__, CAMELLIA_SYM_READ(esd_flag));
 		CAMELLIA_SYM_CALL(fts_ts_tp_resume);
 	}

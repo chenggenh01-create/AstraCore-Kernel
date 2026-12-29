@@ -16,6 +16,7 @@
 /plugin/;
 #include <dt-bindings/interrupt-controller/irq.h>
 #include <dt-bindings/interrupt-controller/arm-gic.h>
+#include <dt-bindings/gpio/gpio.h>
 #ifndef CONFIG_FPGA_EARLY_PORTING
 #include <dt-bindings/pinctrl/mt6833-pinfunc.h>
 #endif
@@ -655,6 +656,10 @@
 	ac_charger_input_current = <2050000>;
 };
 
+&usb {
+	host-suspend-disable;
+};
+
 &smi_disp_common {
 	mmdvfs-dvfsrc-vcore-supply = <&dvfsrc_vcore>;
 };
@@ -774,6 +779,10 @@
 			bias-pull-down;
 		};
 	};
+};
+
+&mmc1 {
+	cd-gpios = <&pio 4 GPIO_ACTIVE_HIGH>;
 };
 
 &mmc1_pins_default {

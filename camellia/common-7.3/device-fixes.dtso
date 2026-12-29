@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: GPL-2.0
+/dts-v1/;
+/plugin/;
+
+/* Apply the 6.6 board fixes when retaining the boot-tested #10 base DTB. */
+&mt6360_regulator {
+	sdcard-hlact = <0>;
+};
+
+&mmc1 {
+	/* GPIO_ACTIVE_HIGH is zero; this overlay is compiled without cpp. */
+	cd-gpios = <&pio 4 0>;
+};
+
+&usb {
+	host-suspend-disable;
+};

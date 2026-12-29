@@ -1,5 +1,8 @@
 # Camellia / Android 18 common 7.3 换机构建
 
+最新 6.6 同步范围、逐项处理及分离构建适配见
+[修复同步记录](UPSTREAM-6.6.md)。
+
 ## Rust Binder 配置恢复与 A 槽验证
 
 `kernel.config` 保存本轮实机验证的完整 Common 配置。构建使用该配置执行

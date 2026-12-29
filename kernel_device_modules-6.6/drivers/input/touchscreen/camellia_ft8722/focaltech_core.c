@@ -2569,34 +2569,69 @@ static struct spi_driver fts_ts_driver = {
 	},
 	.id_table = fts_ts_id,
 };
-int  is_ft_lcm1;
-int __init is_lcm_detect1(char *str)
+static const char *fts_bootargs(void)
 {
-	if ((strcmp(str, "dsi_panel_K19_36_02_0d_vdo"))) {
-		is_ft_lcm1 = 1;
-	FTS_INFO("Func:%s is_ft:%d", __func__, is_ft_lcm1);
+	static const char *args;
+	static bool parsed;
+
+	if (!parsed) {
+		struct device_node *np = of_find_node_by_path("/chosen");
+
+		parsed = true;
+		if (np) {
+			of_property_read_string(np, "bootargs", &args);
+			of_node_put(np);
+		}
 	}
-	FTS_INFO("Func:%s is_lcm_detect:%s", __func__, str);
-	return 0;
+	return args ? args : "";
 }
- __setup("LCM_name=", is_lcm_detect1);
+
+static bool fts_is_other_lcm(void)
+{
+	const char *p = strstr(fts_bootargs(), "LCM_name=");
+	size_t len;
+
+	if (!p)
+		return false;
+	p += strlen("LCM_name=");
+	len = strcspn(p, " ");
+	if (len == strlen("dsi_panel_K19_36_02_0d_vdo") &&
+	    !strncmp(p, "dsi_panel_K19_36_02_0d_vdo", len))
+		return false;
+	FTS_INFO("skipping FT8722 probe for non-FT8722 LCM: %.*s", (int)len, p);
+	return true;
+}
 
 #if FOCAL_LOCKDOWN
- __setup("tp_lockdown_info=", is_fts_lockdown_info_detect);
+static void fts_get_lockdown(void)
+{
+	const char *p = strstr(fts_bootargs(), "tp_lockdown_info=");
+
+	if (p) {
+		p += strlen("tp_lockdown_info=");
+		strscpy(fts_lockdown, p,
+			min_t(size_t, sizeof(fts_lockdown), strcspn(p, " ") + 1));
+	}
+}
 #endif
+
+static bool fts_driver_registered;
 
 static int __init fts_ts_init(void)
 {
 	int ret = 0;
 
 	FTS_FUNC_ENTER();
-	if (1 == is_ft_lcm1) {
-		FTS_INFO("is_ft = %d", is_ft_lcm1);
-		return -1;
-	}
+	if (fts_is_other_lcm())
+		return 0;
+#if FOCAL_LOCKDOWN
+	fts_get_lockdown();
+#endif
 	ret = spi_register_driver(&fts_ts_driver);
 	if (ret != 0) {
 		FTS_ERROR("Focaltech touch screen driver init failed!");
+	} else {
+		fts_driver_registered = true;
 	}
 	FTS_FUNC_EXIT();
 	return ret;
@@ -2604,7 +2639,8 @@ static int __init fts_ts_init(void)
 
 static void __exit fts_ts_exit(void)
 {
-	spi_unregister_driver(&fts_ts_driver);
+	if (fts_driver_registered)
+		spi_unregister_driver(&fts_ts_driver);
 }
 
 module_init(fts_ts_init);

@@ -232,7 +232,14 @@ typedef enum {
 
 //---extern structures---
 extern struct nvt_ts_data *ts;
+extern uint8_t bTouchIsAwake;
 bool nvt_bootargs_has(const char *s);
+
+static inline bool nvt_is_recovery_boot(void)
+{
+	return !nvt_bootargs_has("androidboot.force_normal_boot=1") &&
+	       !nvt_bootargs_has("androidboot.mode=charger");
+}
 
 //---extern functions---
 int32_t CTP_SPI_READ(struct spi_device *client, uint8_t *buf, uint16_t len);

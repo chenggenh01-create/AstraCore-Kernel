@@ -2844,7 +2844,12 @@ static int disp_aal_cfg_set_param(struct mtk_ddp_comp *comp,
 	memcpy(&aal_data->primary_data->aal_param, param, sizeof(*param));
 
 	prev_backlight = aal_data->primary_data->backlight_set;
-	aal_data->primary_data->backlight_set = aal_data->primary_data->aal_param.FinalBacklight;
+	if (aal_data->primary_data->aal_fo->mtk_cabc_no_support)
+		aal_data->primary_data->backlight_set =
+			atomic_read(&aal_data->primary_data->backlight_notified);
+	else
+		aal_data->primary_data->backlight_set =
+			aal_data->primary_data->aal_param.FinalBacklight;
 	prev_elvsspn = aal_data->primary_data->elvsspn_set;
 	aal_data->primary_data->elvsspn_set = aal_data->primary_data->ess20_spect_param.ELVSSPN;
 

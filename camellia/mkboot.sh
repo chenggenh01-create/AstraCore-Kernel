@@ -128,6 +128,15 @@ if (( astra10 )); then
         dtc -q -@ -I dts -O dtb -o "$W/ft8722.dtbo" "$ROOT/camellia/common-7.3/ft8722.dtso"
         fdtoverlay -i "$W/stock/dtb" -o "$W/camellia73.dtb" "$W/ft8722.dtbo"
     fi
+    dtc -q -@ -I dts -O dtb -o "$W/device-fixes.dtbo" "$ROOT/camellia/common-7.3/device-fixes.dtso"
+    fdtoverlay -i "$W/camellia73.dtb" -o "$W/device-fixes.dtb" "$W/device-fixes.dtbo"
+    mv "$W/device-fixes.dtb" "$W/camellia73.dtb"
+    read -ra bootargs <<< "$(fdtget -t s "$W/camellia73.dtb" /chosen bootargs)"
+    clean_bootargs=()
+    for argument in "${bootargs[@]}"; do
+        [[ "$argument" == initcall_debug || "$argument" == initcall_debug=* ]] || clean_bootargs+=("$argument")
+    done
+    fdtput -t s "$W/camellia73.dtb" /chosen bootargs "${clean_bootargs[*]}"
     python3 "$ROOT/camellia/common-7.3/repack.py" "$W/stock/ramdisk" "$M" "$W/ramdisk.gz"
 else
 mkdir -p "$W/modrd/lib/modules"; cp "$M"/*.ko "$M"/modules.{dep,alias,softdep,load} "$W/modrd/lib/modules/"

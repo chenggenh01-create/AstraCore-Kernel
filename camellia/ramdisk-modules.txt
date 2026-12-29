@@ -208,6 +208,8 @@ mtk_rpmsg_mbox.ko
 mtk_sec_heap.ko
 mtk_sync.ko
 mtk_tinysys_ipi.ko
+mtk_u_ether.ko
+mtk_usb_f_rndis.ko
 mtk_wdt.ko
 mtu3.ko
 musb_boost.ko

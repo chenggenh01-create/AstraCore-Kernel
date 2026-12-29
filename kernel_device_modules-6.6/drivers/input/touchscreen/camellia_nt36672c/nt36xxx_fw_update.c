@@ -1039,10 +1039,17 @@ return:
 *******************************************************/
 void Boot_Update_Firmware(struct work_struct *work)
 {
+	int32_t ret = 0;
+
 	mutex_lock(&ts->lock);
-	nvt_update_firmware(BOOT_UPDATE_FIRMWARE_NAME);
+	ret = nvt_update_firmware(BOOT_UPDATE_FIRMWARE_NAME);
 	/*BSP.Touch - 2020.11.13 - add for hw_info*/
 	get_tp_info();
+	if (!ret && nvt_is_recovery_boot() && !bTouchIsAwake) {
+		nvt_check_fw_reset_state(RESET_STATE_REK);
+		bTouchIsAwake = 1;
+		NVT_LOG("recovery boot: touch ready\n");
+	}
 	mutex_unlock(&ts->lock);
 }
 #endif /* BOOT_UPDATE_FIRMWARE */

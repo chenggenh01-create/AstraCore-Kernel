@@ -583,6 +583,14 @@
     "kernel_device_modules-6.6",
     "drivers/misc/mediatek/usb/usb_xhci/xhci-mtk-hcd-v2.ko"
   ],
+  "mtk_u_ether.ko": [
+    "kernel_device_modules-6.6",
+    "drivers/misc/mediatek/usb/usb_rndis/mtk_u_ether.ko"
+  ],
+  "mtk_usb_f_rndis.ko": [
+    "kernel_device_modules-6.6",
+    "drivers/misc/mediatek/usb/usb_rndis/mtk_usb_f_rndis.ko"
+  ],
   "musb_hdrc.ko": [
     "kernel_device_modules-6.6",
     "drivers/misc/mediatek/usb/usb20/musb_hdrc.ko"
