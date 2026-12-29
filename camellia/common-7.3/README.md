@@ -1,5 +1,23 @@
 # Camellia / Android 18 common 7.3 换机构建
 
+## Rust Binder 配置恢复与 A 槽验证
+
+`kernel.config` 保存本轮实机验证的完整 Common 配置。构建使用该配置执行
+`olddefconfig`，先检查 Rust 工具链、OpenSSL 和 pahole，再核对 Rust Binder、
+Rust Ashmem、inline helpers、模块 CRC、模块签名和 BTF 兼容选项。缺失依赖或
+关键配置时立即停止，避免产出缺少 Binder 的内核。固定 Common 提交的版本后缀
+也会在导出产物前检查。模块必须与同一次构建的 Image 和 Module.symvers 配套，
+CI 继续通过 audit.py 核对实际 ELF 导入和导出的 CRC。
+
+恢复后的 Image 为 44,630,528 字节，嵌入配置与本文件一致。复用正常版 ramdisk
+和 DTB，273 个模块的 16,758 项导入校验通过。A 槽实机启动完成，确认运行新编译
+的内核；观察至开机 161.62 秒未重启，273 个模块全部加载。用户确认桌面和触控
+正常。本轮未做视频播放、音频听感和无线连接专项验证。
+
+实测 boot 镜像 SHA256：
+`b91cbea71411017f88bd9a10f356e761b76892529513b528c9fb88a33ccbf130`。
+构建时间戳和临时签名密钥会使后续编译的镜像摘要不同。
+
 ## FT8722 C-PHY 与 AW87559 接线修正
 
 按 6.6 提交 `1fde961` 移植 FT8722 面板使用的 C-PHY 时序。该修复让 DSI 写入 `TIMECON2/3`，并使用与 camellia 原厂链路相同的时序值，针对 30 Hz 静态画面出现纵向颗粒的现象。另将 AW87559 节点的复位 GPIO 属性改成驱动 consumer API 对应的 `reset-gpios`。AW87559 预设驱动已在分支中，需用手机复测实际探测、外放和屏幕刷新率切换。
@@ -50,7 +68,7 @@ export STOCK_BOOT=/mnt/c/Users/Administor/Downloads/boot.img
 bash camellia/common-7.3/build.sh boot
 ```
 
-kernel 固定 [Google android18-7.3 提交](https://android.googlesource.com/kernel/common/+/f737500ce56abe03552e81a470e40e78f905e98f/)，版本 7.3.1-4k。使用原始 gki_defconfig，检查 Rust Binder 和 BTF。可用 COMMON 指向同一提交的独立干净检出。内核产物位于 WORK/dist，厂商产物位于 WORK/vendor。modules.json 记录原 272 个模块的 Kbuild 路径，MTK 定时器已内置，ZRAM、zsmalloc、cfg80211 和 rfkill 使用 common 构建产物。mtk.mk 与 mtk.h 保存本轮厂商选项。
+kernel 固定 [Google android18-7.3 提交](https://android.googlesource.com/kernel/common/+/f737500ce56abe03552e81a470e40e78f905e98f/)，版本 7.3.1-4k。使用随仓库保存的实测 kernel.config，并检查 Rust Binder、Ashmem 和模块兼容配置。可用 COMMON 指向同一提交的独立干净检出。内核产物位于 WORK/dist，厂商产物位于 WORK/vendor。modules.json 记录原 272 个模块的 Kbuild 路径，MTK 定时器已内置，ZRAM、zsmalloc、cfg80211 和 rfkill 使用 common 构建产物。mtk.mk 与 mtk.h 保存本轮厂商选项。
 
 ## test01 主机验证
 

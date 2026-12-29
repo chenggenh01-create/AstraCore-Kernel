@@ -34,12 +34,30 @@ kernel)
     fi
     mkdir -p "$out"
     build=(make -C "$common" O="$out" ARCH=arm64 LLVM=1 LLVM_IAS=1 -j"$jobs")
+    for tool in openssl pahole; do
+        command -v "$tool" >/dev/null || { echo "Missing build tool: $tool" >&2; exit 1; }
+    done
     "${build[@]}" rustavailable
-    "${build[@]}" gki_defconfig
-    for option in RUST ANDROID_BINDER_IPC_RUST DEBUG_INFO_BTF; do
+    # Keep the complete boot-tested configuration; do not regenerate a reduced
+    # kernel when a local toolchain cannot satisfy its Rust or module options.
+    cp "$here/kernel.config" "$out/.config"
+    "${build[@]}" olddefconfig
+    for option in RUST RUST_INLINE_HELPERS RUST_FW_LOADER_ABSTRACTIONS \
+        ANDROID_BINDER_IPC_RUST ASHMEM ASHMEM_RUST MODVERSIONS \
+        MODULE_SIG MODULE_ALLOW_BTF_MISMATCH DEBUG_INFO_BTF \
+        DEBUG_INFO_BTF_MODULES SCHED_CLASS_EXT; do
         grep -qx "CONFIG_$option=y" "$out/.config" || { echo "Missing $option" >&2; exit 1; }
     done
+    grep -qx 'CONFIG_ANDROID_BINDER_DEVICES="binder,hwbinder,vndbinder"' "$out/.config" || {
+        echo "Missing Android Binder devices" >&2; exit 1;
+    }
+    grep -qx 'CONFIG_LOCALVERSION="-4k"' "$out/.config" || {
+        echo "Unexpected Common local version" >&2; exit 1;
+    }
     "${build[@]}" Image modules
+    grep -Eq '^7\.3\.1-4k-gf737500ce56a(-dirty)?$' "$out/include/config/kernel.release" || {
+        echo "Unexpected Common kernel release" >&2; exit 1;
+    }
     mkdir -p "$work/dist"
     cp "$out"/{arch/arm64/boot/Image,System.map,Module.symvers,include/config/kernel.release,modules.builtin,modules.order} "$work/dist/"
     cp "$out/.config" "$work/dist/kernel.config"
