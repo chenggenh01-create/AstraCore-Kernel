@@ -1,0 +1,2 @@
+# This compatibility patch is a build input, not an exported review patch.
+!nl80211-legacy-station-info.patch

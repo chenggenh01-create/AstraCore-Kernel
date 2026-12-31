@@ -3,6 +3,26 @@
 最新 6.6 同步范围、逐项处理及分离构建适配见
 [修复同步记录](UPSTREAM-6.6.md)。
 
+## OS 3 Wi-Fi 连接统计兼容 / Station statistics compatibility
+
+`nl80211-legacy-station-info.patch` 保留 `NL80211_ATTR_STA_INFO` 的历史无标志
+编码，覆盖普通和每链路的连接统计。OS3.0.311 的 `wificond` 直接比较属性编号，
+不能识别带 `NLA_F_NESTED` 标志的回复；旧格式恢复后可读取实际信号和收发速率。
+修复前系统反复把 Wi-Fi 评分降至 49，主动断开后重连。该修改属于 Common 的
+`cfg80211.ko`，不需要更改内核配置、厂商 Wi-Fi 固件或关闭弱网检测。
+
+`build.sh kernel` 会自动应用此补丁和已有固件权限兼容补丁，允许已应用的状态并
+拒绝其他 Common 修改。现有构建可只重编匹配的 `cfg80211.ko`；替换前必须核对
+导出 CRC、模块依赖和 Image/Module.symvers，不能混用其他 Common 版本的模块。
+camellia 的 A 槽 OS 3 已启动并恢复正常信号、速率和评分；长时间使用、camellian
+及 OS 4 仍需分别验证。
+
+The patch restores the historical unflagged station-statistics attribute for
+legacy Android `wificond` parsers. Only `cfg80211.ko` changes; the kernel Image,
+configuration, vendor drivers and firmware remain unchanged. The OS 3 device
+test restored valid RSSI, link rates and score. Longer use, camellian and OS 4
+require separate validation.
+
 ## Rust Binder 配置恢复与 A 槽验证
 
 `kernel.config` 保存本轮实机验证的完整 Common 配置。构建使用该配置执行

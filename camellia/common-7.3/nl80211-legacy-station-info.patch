@@ -1,0 +1,36 @@
+From: AstraCore contributors
+Subject: [PATCH] wifi: nl80211: preserve legacy station attribute encoding
+
+Older Android wificond parsers compare nla_type directly against
+NL80211_ATTR_STA_INFO without masking NLA_F_NESTED. Keep the historical
+unflagged encoding for this existing attribute in common and per-link
+station replies. Otherwise GET_STATION succeeds but userspace discards
+the signal and bitrate statistics, which can trigger unwanted-network
+disconnect loops.
+
+The station payload remains nested and its contents are unchanged.
+
+---
+ net/wireless/nl80211.c | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+--- a/net/wireless/nl80211.c
++++ b/net/wireless/nl80211.c
+@@ -7887,5 +7887,6 @@ static int nl80211_put_link_sta_info(struct sk_buff *msg,
+ 
+-	link_sinfoattr = nla_nest_start(msg, NL80211_ATTR_STA_INFO);
++	/* Preserve the encoding expected by legacy Android wificond. */
++	link_sinfoattr = nla_nest_start_noflag(msg, NL80211_ATTR_STA_INFO);
+ 	if (!link_sinfoattr)
+ 		goto nla_put_failure;
+ 
+@@ -8049,7 +8050,8 @@ static int nl80211_put_sta_info_common(struct sk_buff *msg,
+ {
+ 	struct nlattr *sinfoattr, *bss_param;
+ 
+-	sinfoattr = nla_nest_start(msg, NL80211_ATTR_STA_INFO);
++	/* Preserve the encoding expected by legacy Android wificond. */
++	sinfoattr = nla_nest_start_noflag(msg, NL80211_ATTR_STA_INFO);
+ 	if (!sinfoattr)
+ 		return -EMSGSIZE;
+ 

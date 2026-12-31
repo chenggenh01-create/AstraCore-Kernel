@@ -22,16 +22,43 @@ kernel)
     fi
     [[ $(git -C "$common" rev-parse HEAD) == "$commit" ]] || { echo "Wrong common commit" >&2; exit 1; }
     [[ $(git -C "$common" rev-parse HEAD^{tree}) == 31823f80c92122a54373b2c0bb6eef1cbe56fa90 ]] || exit 1
-    compat_patch="$here/firmware-load-legacy-compat.patch"
-    if git -C "$common" apply --reverse --check "$compat_patch" >/dev/null 2>&1; then
-        expected=$' M security/selinux/hooks.c\n M security/selinux/include/security.h\n M security/selinux/ss/services.c'
-        actual=$(git -C "$common" status --short --untracked-files=normal)
-        [[ "$actual" == "$expected" ]] || { echo "Unexpected changes in Common checkout" >&2; exit 1; }
-    else
-        [[ -z $(git -C "$common" status --porcelain) ]] || { echo "Use a clean common checkout" >&2; exit 1; }
-        git -C "$common" apply --check "$compat_patch"
-        git -C "$common" apply "$compat_patch"
+    compat_patches=("$here/firmware-load-legacy-compat.patch"
+                    "$here/nl80211-legacy-station-info.patch")
+    expected=()
+    applied=()
+    pending=()
+    for compat_patch in "${compat_patches[@]}"; do
+        if git -C "$common" apply --reverse --check "$compat_patch" >/dev/null 2>&1; then
+            applied+=("$compat_patch")
+            while IFS=$'\t' read -r added removed path; do
+                expected+=(" M $path")
+            done < <(git -C "$common" apply --numstat "$compat_patch")
+        else
+            git -C "$common" apply --check "$compat_patch"
+            pending+=("$compat_patch")
+        fi
+    done
+    actual=$(git -C "$common" status --short --untracked-files=normal)
+    expected_status=$(printf '%s\n' "${expected[@]}" | LC_ALL=C sort -u)
+    [[ "$actual" == "$expected_status" ]] || { echo "Unexpected changes in Common checkout" >&2; exit 1; }
+    compat_index=$(mktemp)
+    rm -f "$compat_index"
+    if ! (
+        export GIT_INDEX_FILE="$compat_index"
+        git -C "$common" read-tree HEAD
+        for compat_patch in "${applied[@]}"; do
+            git -C "$common" apply --cached "$compat_patch"
+        done
+        git -C "$common" diff --quiet
+    ); then
+        rm -f "$compat_index"
+        echo "Unexpected patch content in Common checkout" >&2
+        exit 1
     fi
+    rm -f "$compat_index"
+    for compat_patch in "${pending[@]}"; do
+        git -C "$common" apply "$compat_patch"
+    done
     mkdir -p "$out"
     build=(make -C "$common" O="$out" ARCH=arm64 LLVM=1 LLVM_IAS=1 -j"$jobs")
     for tool in openssl pahole; do
