@@ -21,65 +21,13 @@
  */
 
 #if (KERNEL_VERSION(6, 1, 0) <= LINUX_VERSION_CODE)
-/**
- * move_mt_gap() -  Search the maple tree for an existing gap of a particular size
- *                  immediately before another pre-identified gap.
- * @gap_start:      Pre-identified gap starting address.
- * @gap_end:        Pre-identified gap ending address.
- * @size:           Size of the new gap needed before gap_start.
- *
- * This function will search the calling process' maple tree
- * for another gap, one that is immediately preceding the pre-identified
- * gap, for a specific size, and upon success it will decrement gap_end
- * by the specified size, and replace gap_start with the new gap_start of
- * the newly identified gap.
- *
- * Return: true if large enough preceding gap is found, false otherwise.
- */
+/* The caller supplies the full gap, including any alignment slack. */
 static bool move_mt_gap(unsigned long *gap_start, unsigned long *gap_end, unsigned long size)
 {
-	unsigned long new_gap_start, new_gap_end;
-
-	MA_STATE(mas, &current->mm->mm_mt, 0, 0);
-
-	if (*gap_end < size)
+	if (*gap_end < *gap_start || size > *gap_end - *gap_start)
 		return false;
 
-	/* Calculate the gap end for the new, resultant gap */
-	new_gap_end = *gap_end - size;
-
-	/* If the new gap_end (i.e. new VA start address) is larger than gap_start, than the
-	 * pre-identified gap already has space to shrink to accommodate the decrease in
-	 * gap_end.
-	 */
-	if (new_gap_end >= *gap_start) {
-		/* Pre-identified gap already has space - just patch gap_end to new
-		 * lower value and exit.
-		 */
-		*gap_end = new_gap_end;
-		return true;
-	}
-
-	/* Since the new VA start address (new_gap_end) is below the start of the pre-identified
-	 * gap in the maple tree, see if there is a free gap directly before the existing gap, of
-	 * the same size as the alignment shift, such that the effective gap found is "extended".
-	 * This may be larger than needed but leaves the same distance between gap_end and gap_start
-	 * that currently exists.
-	 */
-	new_gap_start = *gap_start - size;
-	if (mas_empty_area_rev(&mas, new_gap_start, *gap_start - 1, size)) {
-		/* There's no gap between the new start address needed and the
-		 * current start address - so return false to find a new
-		 * gap from the maple tree.
-		 */
-		return false;
-	}
-	/* Suitable gap found - replace gap_start and gap_end with new values. gap_start takes the
-	 * value of the start of new gap found, which now correctly precedes gap_end, and gap_end
-	 * takes on the new aligned value that has now been decremented by the requested size.
-	 */
-	*gap_start = mas.index;
-	*gap_end = new_gap_end;
+	*gap_end -= size;
 	return true;
 }
 
@@ -371,30 +319,31 @@ check_current:
 		}
 	}
 #else
-	unsigned long high_limit, gap_start, gap_end;
+	unsigned long top = info->high_limit;
+	unsigned long low = info->low_limit;
 
-	MA_STATE(mas, &current->mm->mm_mt, 0, 0);
+	MA_STATE(mas, &current->mm->mm_mt, top ? top - 1 : 0, top ? top - 1 : 0);
+
+	if (!info->length)
+		return -ENOMEM;
 
 	/*
-	 * Adjust search limits by the desired length.
-	 * See implementation comment at top of unmapped_area().
+	 * mmap holds the write lock. Walk each occupied range once and
+	 * check the entire hole above it. After an alignment rejection
+	 * the next upper bound must be strictly lower.
 	 */
-	gap_end = info->high_limit;
-	if (gap_end < info->length)
-		return -ENOMEM;
-	high_limit = gap_end - info->length;
+	while (top > low && top - low >= info->length) {
+		struct vm_area_struct *vma = mas_find_rev(&mas, low);
+		unsigned long start = vma ? max(low, vma->vm_end) : low;
+		unsigned long end = top;
 
-	if (info->low_limit > high_limit)
-		return -ENOMEM;
+		if (start <= top - info->length &&
+		    align_and_check(&end, start, info, is_shader_code, is_same_4gb_page))
+			return end;
 
-	while (true) {
-		if (mas_empty_area_rev(&mas, info->low_limit, info->high_limit - 1, info->length))
-			return -ENOMEM;
-		gap_end = mas.last + 1;
-		gap_start = mas.index;
-
-		if (align_and_check(&gap_end, gap_start, info, is_shader_code, is_same_4gb_page))
-			return gap_end;
+		if (!vma || vma->vm_start >= top)
+			break;
+		top = vma->vm_start;
 	}
 #endif
 	return -ENOMEM;
