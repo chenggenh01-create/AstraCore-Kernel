@@ -1165,9 +1165,28 @@ void fgr_update_c_dod(struct mtk_battery *gm)
 		algo->fg_c_soc);
 }
 
+/* Return the initial measured voltage in the profile table's 0.1 mV units. */
+static int fgr_initial_voltage(struct mtk_battery *gm)
+{
+	int voltage = get_ptim_vbat(gm);
+	int vbat;
+
+	if (voltage > 0 || !IS_ENABLED(CONFIG_MTK_PLAT_POWER_6833))
+		return voltage;
+
+	/* MT6833 PTIM is optional; use the calibrated BATSNS ADC if needed. */
+	vbat = gauge_get_int_property(gm, GAUGE_PROP_BATTERY_VOLTAGE);
+	if (vbat <= 0 || vbat > 5000)
+		return voltage;
+
+	bm_notice(gm, "[%s] PTIM unavailable, measured BATSNS=%d mV\n",
+		  __func__, vbat);
+	return vbat * 10;
+}
+
 void fgr_dod_init(struct mtk_battery *gm)
 {
-	int init_swocv = get_ptim_vbat(gm);
+	int init_swocv = fgr_initial_voltage(gm);
 	int con0_soc = gauge_get_int_property(gm, GAUGE_PROP_CON0_SOC);
 	int con0_uisoc = gauge_get_int_property(gm, GAUGE_PROP_RTC_UI_SOC);
 
@@ -1178,8 +1197,6 @@ void fgr_dod_init(struct mtk_battery *gm)
 	pdata = &gm->fg_cust_data;
 
 	algo->rtc_ui_soc = UNIT_TRANS_100 * con0_uisoc;
-	init_swocv = gauge_get_int_property(gm, GAUGE_PROP_PTIM_BATTERY_VOLTAGE)
-		* 10;
 
 	if (algo->rtc_ui_soc == 0 || con0_soc == 0) {
 		algo->rtc_ui_soc = OCV_to_SOC_c(gm, init_swocv);
