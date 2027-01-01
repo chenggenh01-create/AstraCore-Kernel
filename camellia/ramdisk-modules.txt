@@ -243,6 +243,7 @@ rps_perf.ko
 rt_pd_manager.ko
 rtc-mt6397.ko
 scp.ko
+mtk-vow.ko
 sec-rng.ko
 snd-soc-mt6359.ko
 snd-soc-mt6833-afe.ko

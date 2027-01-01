@@ -43,7 +43,7 @@ def replace(source, stage, destination):
                for name, _, _, _ in entries(archive)
                if name.startswith("lib/modules/")}
     additions = [name for name in ("camellia_aw87559.ko", "mtk_u_ether.ko",
-                                   "mtk_usb_f_rndis.ko") if name not in present]
+                                   "mtk_usb_f_rndis.ko", "mtk-vow.ko") if name not in present]
     pending = (old - set(additions)) | metadata
     used = {int(h[6:14], 16) for _, h, _, _ in entries(archive)}
     firmware = False

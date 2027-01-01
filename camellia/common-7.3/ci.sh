@@ -21,5 +21,6 @@ python3 camellia/stage_modules.py --kernel-out "$WORK/kernel" --gki-dist "$dist"
 python3 "$here/audit.py" "$stage" "$dist/Module.symvers"
 test -s "$stage/camellia_aw87559.ko"
 test -s "$stage/camellia_fs1815.ko"
+test -s "$stage/mtk-vow.ko"
 cd "$dist"
 sha256sum Image kernel.config Module.symvers modules/*.ko > SHA256SUMS

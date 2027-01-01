@@ -47,6 +47,9 @@ def validate_load_order(load_text, dependency_text, softdep_text=""):
         require_before("mtk-pmic-wrap.ko", "mt6397.ko")
         require_before("mt6397.ko", "clkbuf.ko")
 
+    if "mtk-vow.ko" in positions:
+        require_before("scp.ko", "mtk-vow.ko")
+
     for consumer, required in dependencies.items():
         for provider in required:
             require_before(provider, consumer)

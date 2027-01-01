@@ -927,6 +927,10 @@
     "kernel_device_modules-6.6",
     "drivers/misc/mediatek/scp/rv/scp.ko"
   ],
+  "mtk-vow.ko": [
+    "kernel_device_modules-6.6",
+    "drivers/misc/mediatek/vow/ver02/mtk-vow.ko"
+  ],
   "hf_manager.ko": [
     "kernel_device_modules-6.6",
     "drivers/misc/mediatek/sensor/2.0/core/hf_manager.ko"
