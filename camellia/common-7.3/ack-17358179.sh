@@ -29,6 +29,32 @@ export MAKEFLAGS="KERNELRELEASE=$release"
 build=(make -C "$src" O="$out" ARCH=arm64 LLVM=1 LLVM_IAS=1 -j"$JOBS")
 "${build[@]}" olddefconfig
 "$src/scripts/diffconfig" "$dist/kernel.config" "$out/.config"
+if [[ ${ACK_TARGET:-drivers} == ksu ]]; then
+    # Only the dedicated LKM job uses upstream KernelSU's module preparation.
+    ksu=$WORK/KernelSU
+    rev=fdd2012b811825045f757d6dc502707558f140f7
+    git init -q "$ksu"
+    git -C "$ksu" fetch --depth=1 https://github.com/tiann/KernelSU.git "$rev"
+    git -C "$ksu" checkout --detach "$rev"
+    [[ $(git -C "$ksu" rev-parse HEAD) == "$rev" ]]
+    (
+        cd "$src"
+        sed -n '114,118p' "$ksu/.github/workflows/ddk-lkm.yml" > "$WORK/prepare-lkm.sh"
+        [[ $(grep -c 'sed -i' "$WORK/prepare-lkm.sh") == 4 ]]
+        bash -eu "$WORK/prepare-lkm.sh"
+    )
+    "${build[@]}" modules_prepare
+    "${build[@]}" security/selinux/built-in.a
+    cp "$dist/Module.symvers" "$out/"
+    "${build[@]}" M="$ksu/kernel" MO="$WORK/lkm" CONFIG_KSU=m \
+        KSU_GIT_VERSION_VALID=1 KSU_GIT_VERSION=2767 modules
+    llvm-strip --strip-debug -o "$dist/kernelsu.ko" "$WORK/lkm/kernelsu.ko"
+    [[ $(modinfo -F vermagic "$dist/kernelsu.ko") == "$release "* ]]
+    llvm-nm -u "$dist/kernelsu.ko" > "$dist/imports.txt"
+    cd "$dist"
+    sha256sum kernelsu.ko kernel.config Module.symvers imports.txt > SHA256SUMS
+    exit 0
+fi
 "${build[@]}" modules_prepare
 grep -Fx "#define UTS_RELEASE \"$release\"" "$out/include/generated/utsrelease.h"
 cp "$dist/Module.symvers" "$out/"

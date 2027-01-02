@@ -9,5 +9,5 @@ export LIBCLANG_PATH=/usr/lib RUST_LIB_SRC=/usr/src/rust/library
 git config --global --add safe.directory /src
 git config --global http.version HTTP/1.1
 here=camellia/common-7.3
-bash "$here/build.sh" prepare
+export ACK_TARGET=ksu
 bash "$here/ack-17358179.sh" 2>&1 | tee "$WORK/ack.log"
