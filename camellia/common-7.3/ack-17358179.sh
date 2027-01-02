@@ -32,7 +32,7 @@ build=(make -C "$src" O="$out" ARCH=arm64 LLVM=1 LLVM_IAS=1 -j"$JOBS")
 "${build[@]}" modules_prepare
 grep -Fx "#define UTS_RELEASE \"$release\"" "$out/include/generated/utsrelease.h"
 cp "$dist/Module.symvers" "$out/"
-for path in net/wireless/cfg80211 net/rfkill/rfkill drivers/block/zram mm/zsmalloc drivers/gpio/gpio-shared-proxy; do
+for path in net/wireless/cfg80211 net/rfkill/rfkill drivers/block/zram/zram mm/zsmalloc drivers/gpio/gpio-shared-proxy; do
     mkdir -p "$out/$(dirname "$path")"
     tar -xOzf "$WORK/sys.tgz" "./lib/modules/$release/kernel/$path.ko" > "$out/$path.ko"
 done
