@@ -53,9 +53,17 @@
 /* UBM_V1:0xA000, UBM_V2:0xDC00, UBM_V3: 2*0x11000, UBM_V4: 2*0x16800  */
 #define VOW_MODEL_SIZE_THRES           (0x2800)
 /* VOW_BREENO_MODEL_SIZE: 0x1D3D0 */
+#ifdef CAMELLIA_VOW_LEGACY32
+#define VOW_MODEL_SIZE (0x11000)
+#else
 #define VOW_MODEL_SIZE                 (0x1D3D0)
+#endif
 #define VOW_VOICEDATA_OFFSET           (VOW_MODEL_SIZE * MAX_VOW_SPEAKER_MODEL)
+#ifdef CAMELLIA_VOW_LEGACY32
+#define VOW_VOICEDATA_SIZE (0x12500)
+#else
 #define VOW_VOICEDATA_SIZE             (0x12C00) /* 74880 + 6*320, need over 2.3sec */
+#endif
 #define VOW_NORMAL_REC_SIZE            (0x12480) /* 2.3sec(74880B) can be divided by 320byte */
 /* IPI return value definition */
 #define WORD_H                         (16)
@@ -105,7 +113,11 @@
 #define VOW_AECOUTDATA_OFFSET          (VOW_VOICEDATA_OFFSET + VOW_MAX_MIC_NUM * VOW_VOICEDATA_SIZE)
 #define VOW_VFFPOUTDATA_OFFSET         (VOW_AECOUTDATA_OFFSET + AECOUT_DUMP_TOTAL_BYTE_CNT)
 #define VOW_VFFPINDATA_OFFSET          (VOW_VFFPOUTDATA_OFFSET + VFFPOUT_DUMP_TOTAL_BYTE_CNT)
+#ifdef CAMELLIA_VOW_LEGACY32
+#define VOW_EXTRA_DATA_OFFSET (VOW_AECOUTDATA_OFFSET + 0x5000)
+#else
 #define VOW_EXTRA_DATA_OFFSET          (VOW_VFFPINDATA_OFFSET + VFFPIN_DUMP_TOTAL_BYTE_CNT)
+#endif
 #define VOW_CUSTOM_MODEL_OFFSET        (VOW_EXTRA_DATA_OFFSET + VOW_EXTRA_DATA_SIZE)
 #define VOW_PAYLOADDUMP_OFFSET         (VOW_CUSTOM_MODEL_OFFSET + (((VOW_MAX_CUST_MODEL_SIZE >> 8) + 1) << 8))
 #define VOW_PAYLOADDUMP_R_OFFSET       (VOW_PAYLOADDUMP_OFFSET + VOW_VOICEDATA_SIZE)
@@ -172,12 +184,17 @@ enum vow_control_cmd_t {
 	VOWControlCmd_EnableSeamlessRecord,
 	VOWControlCmd_EnableDump,
 	VOWControlCmd_DisableDump,
+#ifndef CAMELLIA_VOW_LEGACY32
 	VOWControlCmd_GetDump,
+#endif
 	VOWControlCmd_Reset,
 	VOWControlCmd_Mic_Single,
 	VOWControlCmd_Mic_Dual,
 	VOWControlCmd_Speaker_Single,
-	VOWControlCmd_Speaker_Dual
+	VOWControlCmd_Speaker_Dual,
+#ifdef CAMELLIA_VOW_LEGACY32
+	VOWControlCmd_GetDump,
+#endif
 };
 
 enum vow_ipi_msgid_t {
@@ -222,6 +239,9 @@ enum vow_eint_status_t {
 enum vow_flag_type_t {
 	VOW_FLAG_DEBUG = 0,
 	VOW_FLAG_PRE_LEARN,
+#ifdef CAMELLIA_VOW_LEGACY32
+	VOW_FLAG_DMIC_LOWPOWER,
+#endif
 	VOW_FLAG_PERIODIC_ENABLE,
 	VOW_FLAG_FORCE_PHASE1_DEBUG,
 	VOW_FLAG_FORCE_PHASE2_DEBUG,

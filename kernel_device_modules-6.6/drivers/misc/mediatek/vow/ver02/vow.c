@@ -504,7 +504,11 @@ void vow_ipi_rx_internal(unsigned int msg_id,
 					    (short)ipi_ptr->recog_ok_keywordid,
 					    ipi_ptr->confidence_lv,
 					    ipi_ptr->extra_data_len,
+#ifdef CAMELLIA_VOW_LEGACY32
+					    0);
+#else
 					    ipi_ptr->payloaddump_len);
+#endif
 				}
 			}
 		}
@@ -689,9 +693,11 @@ static void vow_service_Init(void)
 {
 	int I;
 	int ipi_ret;
+#ifndef CAMELLIA_VOW_LEGACY32
 	struct device_node *scp_node = NULL;
 	const char *scp_dram_region = NULL;
 	int scp_dram_region_support = 1; // default support SCP DRAM region since T
+#endif
 	unsigned int vow_ipi_buf[4];
 	int ipi_size = 0;
 	unsigned long rec_queue_flags;
@@ -725,6 +731,9 @@ static void vow_service_Init(void)
 		vowserv.extradata_addr =
 			scp_get_reserve_mem_phys(VOW_MEM_ID)
 			+ VOW_EXTRA_DATA_OFFSET;
+#ifdef CAMELLIA_VOW_LEGACY32
+		/* No separate payload dump buffers in the MT6833 carveout. */
+#else
 		/* for payload dump feature(data from scp) */
 		/* use VOW_PAYLOADDUMP_OFFSET/VOW_PAYLOADDUMP_R_OFFSET to exchange payload data */
 		vowserv.payloaddump_scp_ptr =
@@ -741,6 +750,7 @@ static void vow_service_Init(void)
 			+ VOW_PAYLOADDUMP_R_OFFSET;
 		VOWDRV_DEBUG("%s(), [PDR]offset = 0x%lx, r_offset = 0x%lx\n\r",
 			     __func__, VOW_PAYLOADDUMP_OFFSET, VOW_PAYLOADDUMP_R_OFFSET );
+#endif
 	} else {
 		vowserv.voicedata_scp_ptr = NULL;
 		vowserv.voicedata_scp_addr = 0;
@@ -870,6 +880,13 @@ static void vow_service_Init(void)
 				vowserv.vow_speaker_model[I].enabled = 0;
 			}
 		}
+#ifdef CAMELLIA_VOW_LEGACY32
+		/* MT6833 message 3 registers the voice and extra data buffers. */
+		vow_ipi_buf[0] = lower_32_bits(vowserv.voicedata_scp_addr);
+		vow_ipi_buf[1] = lower_32_bits(vowserv.extradata_addr);
+		vow_ipi_buf[2] = VOW_EXTRA_DATA_SIZE;
+		ipi_size = 3;
+#else
 		/* check if SCP support dram region feature, compatible with legacy platform */
 		scp_node = of_find_compatible_node(NULL, NULL, "mediatek,scp");
 		if (scp_node) {
@@ -905,6 +922,7 @@ static void vow_service_Init(void)
 		}
 #else
 		VOWDRV_DEBUG("%s(), vow: SCP no support\n\r", __func__);
+#endif
 #endif
 		ipi_ret = vow_ipi_send(IPIMSG_VOW_APINIT,
 					ipi_size,
@@ -1100,7 +1118,12 @@ static bool vow_service_SendSpeakerModel(int slot, bool release_flag)
 		vow_ipi_buf[0] = VOW_MODEL_SPEAKER;
 	}
 	vow_ipi_buf[1] = vowserv.vow_speaker_model[slot].uuid;
+#ifdef CAMELLIA_VOW_LEGACY32
+	vow_ipi_buf[2] = lower_32_bits(scp_get_reserve_mem_phys(VOW_MEM_ID) +
+				      slot * VOW_MODEL_SIZE);
+#else
 	vow_ipi_buf[2] = slot;
+#endif
 	vow_ipi_buf[3] = vowserv.vow_speaker_model[slot].model_size;
 	vow_ipi_buf[4] = vowserv.vow_speaker_model[slot].keyword;
 
@@ -1162,7 +1185,6 @@ static bool vow_service_SetSpeakerModel(unsigned long arg)
 	bool ret = false;
 	int I;
 #if IS_ENABLED(CONFIG_MTK_TINYSYS_SCP_SUPPORT)
-	char *ptr8;
 #endif
 
 	I = vow_service_FindFreeSpeakerModel();
@@ -1188,17 +1210,12 @@ static bool vow_service_SetSpeakerModel(unsigned long arg)
 		return false;
 
 	mutex_lock(&vow_sendspkmdl_mutex);
-	ptr8 = (char *)vowserv.vow_speaker_model[I].model_ptr;
 	VOWDRV_DEBUG("SetSPKModel:slot: %d, ID: %x, keyword: %x, UUID: %x, flag: %x\n",
 		      I,
 		      vowserv.vow_speaker_model[I].id,
 		      vowserv.vow_speaker_model[I].keyword,
 		      vowserv.vow_speaker_model[I].uuid,
 		      vowserv.vow_speaker_model[I].flag);
-	VOWDRV_DEBUG("vow SetSPKModel:CheckValue:%x %x %x %x %x %x\n",
-		      *(char *)&ptr8[0], *(char *)&ptr8[1],
-		      *(char *)&ptr8[2], *(char *)&ptr8[3],
-		      *(short *)&ptr8[160], *(int *)&ptr8[7960]);
 	mutex_unlock(&vow_sendspkmdl_mutex);
 
 	ret = vow_service_SendSpeakerModel(I, VOW_SET_MODEL);
@@ -1229,7 +1246,7 @@ static bool vow_service_SetCustomModel(unsigned long arg)
 	phys_addr_t p_virt;
 	phys_addr_t p_mdl_v;
 	uint32_t data_size = 0;
-	unsigned int vow_ipi_buf[1];
+	unsigned int vow_ipi_buf[2];
 #endif
 
 	if (vow_get_words(&info, arg, sizeof(info))) {
@@ -1271,11 +1288,19 @@ static bool vow_service_SetCustomModel(unsigned long arg)
 	}
 
 	vowserv.custom_model_size = (unsigned long)data_size;
+#ifdef CAMELLIA_VOW_LEGACY32
+	vow_ipi_buf[0] = lower_32_bits(scp_get_reserve_mem_phys(VOW_MEM_ID) +
+				      VOW_CUSTOM_MODEL_OFFSET);
+	vow_ipi_buf[1] = vowserv.custom_model_size;
+	ipi_ret = vow_ipi_send(IPIMSG_VOW_SET_CUSTOM_MODEL, 2,
+			       vow_ipi_buf, VOW_IPI_BYPASS_ACK);
+#else
 	vow_ipi_buf[0] = (unsigned long)data_size;
 	ipi_ret = vow_ipi_send(IPIMSG_VOW_SET_CUSTOM_MODEL,
 			       1,
 			       &vow_ipi_buf[0],
 			       VOW_IPI_BYPASS_ACK);
+#endif
 #else
 	VOWDRV_DEBUG("vow SCP is not supported\n");
 #endif
@@ -1757,6 +1782,12 @@ static int vow_service_ReadVoiceData_Internal(void)
 			else
 				buffer_bound = VOW_VOICEDATA_SIZE;
 
+#ifdef CAMELLIA_VOW_LEGACY32
+			buffer_bound = VOW_VOICEDATA_SIZE;
+			if (buf_length > buffer_bound)
+				return 1;
+			buffer_bound -= buf_length;
+#endif
 			if (buf_offset > buffer_bound) {
 				VOWDRV_DEBUG(
 				"%s(), buf_offset=0x%x, buf_length=0x%x, VOICEDATA_SZ=0x%x\n",
@@ -2458,6 +2489,10 @@ static bool VowDrv_SetFlag(int type, unsigned int set)
 	int ipi_ret;
 	unsigned int vow_ipi_buf[2];
 
+#ifdef CAMELLIA_VOW_LEGACY32
+	if (type > VOW_FLAG_MCPS)
+		return false;
+#endif
 	VOWDRV_DEBUG("%s(), type:%x, set:0x%x\n", __func__, type, set);
 	vow_ipi_buf[0] = type;
 	vow_ipi_buf[1] = set;
@@ -3056,6 +3091,14 @@ static long VowDrv_ioctl(struct file *fp, unsigned int cmd, unsigned long arg_da
 		arg = arg_info.return_data;
 	}
 	//VOWDRV_DEBUG("%s(), cmd = %u, arg = %lu\n", __func__, cmd, arg);
+#ifdef CAMELLIA_VOW_LEGACY32
+	/* The stock firmware has neither the new dump layout nor payload rings. */
+	if (cmd == VOW_SET_PAYLOADDUMP_INFO || cmd == VOW_SET_VOW_PAYLOAD_CALLBACK ||
+	    cmd == VOW_SET_VOW_DUMP_DATA ||
+	    (cmd == VOW_SET_CONTROL && (arg == VOWControlCmd_EnableDump ||
+					arg == VOWControlCmd_GetDump)))
+		return -EOPNOTSUPP;
+#endif
 	switch ((unsigned int)cmd) {
 	case VOW_SET_CONTROL:
 		switch (arg) {
@@ -3827,9 +3870,17 @@ static int vow_scp_recover_event(struct notifier_block *this,
 				VOWDRV_DEBUG("fail: SendSpeakerModel\n");
 		}
 		/* send AEC custom model */
+#ifdef CAMELLIA_VOW_LEGACY32
+		vow_ipi_buf[0] = lower_32_bits(scp_get_reserve_mem_phys(VOW_MEM_ID) +
+					      VOW_CUSTOM_MODEL_OFFSET);
+		vow_ipi_buf[1] = vowserv.custom_model_size;
+		ipi_ret = vow_ipi_send(IPIMSG_VOW_SET_CUSTOM_MODEL, 2,
+				       vow_ipi_buf, VOW_IPI_BYPASS_ACK);
+#else
 		vow_ipi_buf[0] = vowserv.custom_model_size;
 		ipi_ret = vow_ipi_send(IPIMSG_VOW_SET_CUSTOM_MODEL,
 				       1, &vow_ipi_buf[0], VOW_IPI_BYPASS_ACK);
+#endif
 		if (ipi_ret != IPI_SCP_SEND_PASS)
 			VOWDRV_DEBUG("%s(), IPIMSG_SET_CUSTOM_MODEL send error %d\n", __func__, ipi_ret);
 
@@ -4001,6 +4052,17 @@ static struct platform_driver VowDrv_driver = {
 static int __init VowDrv_mod_init(void)
 {
 	int ret = 0;
+
+#ifdef CAMELLIA_VOW_LEGACY32
+	/* Validate the fixed firmware layout before registering any callbacks. */
+	phys_addr_t base = scp_get_reserve_mem_phys(VOW_MEM_ID);
+	size_t need = VOW_CUSTOM_MODEL_OFFSET + VOW_CUSTOM_MODEL_SIZE;
+
+	BUILD_BUG_ON(VOW_CUSTOM_MODEL_OFFSET + VOW_CUSTOM_MODEL_SIZE != 0x4e300);
+	if (!base || !scp_get_reserve_mem_virt(VOW_MEM_ID) ||
+	    base > U32_MAX - (need - 1) || scp_get_reserve_mem_size(VOW_MEM_ID) < need)
+		return -ENODEV;
+#endif
 
 	VOWDRV_DEBUG("+%s()\n", __func__);
 
