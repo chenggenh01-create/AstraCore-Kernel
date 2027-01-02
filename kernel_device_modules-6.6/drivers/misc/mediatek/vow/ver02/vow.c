@@ -916,13 +916,35 @@ static void vow_service_Init(void)
 	}
 }
 
+/* Camellia's 32-bit HAL passes flat arrays of 32-bit words. Only widen
+ * the descriptor itself. Nested buffers remain userspace addresses.
+ */
+static int vow_get_words(void *dst, unsigned long arg, size_t size)
+{
+#ifdef CAMELLIA_VOW_LEGACY32
+	if (in_compat_syscall()) {
+		u32 words[MAX_VOW_INFO_LEN];
+		unsigned long wide[MAX_VOW_INFO_LEN];
+		size_t i, count = size / sizeof(unsigned long);
+
+		if (size % sizeof(unsigned long) || count > ARRAY_SIZE(words))
+			return -EINVAL;
+		if (copy_from_user(words, compat_ptr(arg), count * sizeof(u32)))
+			return -EFAULT;
+		for (i = 0; i < count; ++i)
+			wide[i] = words[i];
+		memcpy(dst, wide, size);
+		return 0;
+	}
+#endif
+	return copy_from_user(dst, (const void __user *)arg, size) ? -EFAULT : 0;
+}
+
 static int vow_service_GetParameter(unsigned long arg)
 {
 	unsigned long vow_info_ap[MAX_VOW_INFO_LEN];
 
-	if (copy_from_user((void *)(&vow_info_ap[0]),
-			   (const void __user *)(arg),
-			   sizeof(vow_info_ap))) {
+	if (vow_get_words(&vow_info_ap, arg, sizeof(vow_info_ap))) {
 		VOWDRV_DEBUG("vow get parameter fail\n");
 		return -EFAULT;
 	}
@@ -1210,9 +1232,7 @@ static bool vow_service_SetCustomModel(unsigned long arg)
 	unsigned int vow_ipi_buf[1];
 #endif
 
-	if (copy_from_user((void *)&info,
-			   (const void __user *)arg,
-			   sizeof(struct vow_engine_info_t))) {
+	if (vow_get_words(&info, arg, sizeof(info))) {
 		VOWDRV_DEBUG("vow get cust info fail\n");
 		return false;
 	}
@@ -1354,9 +1374,7 @@ static bool vow_service_SetModelStatus(bool enable, unsigned long arg)
 	int slot;
 	struct vow_model_start_t model_start;
 
-	if (copy_from_user((void *)&model_start,
-			   (const void __user *)(arg),
-			   sizeof(struct vow_model_start_t))) {
+	if (vow_get_words(&model_start, arg, sizeof(model_start))) {
 		VOWDRV_DEBUG("vow get vow_model_start data fail\n");
 		return false;
 	}
@@ -1423,8 +1441,7 @@ static bool vow_service_SetApDumpAddr(unsigned long arg)
 	unsigned long vow_info[MAX_VOW_INFO_LEN];
 	unsigned long id, flags;
 
-	if (copy_from_user((void *)(&vow_info[0]), (const void __user *)(arg),
-			   sizeof(vowserv.vow_info_apuser))) {
+	if (vow_get_words(&vow_info, arg, sizeof(vow_info))) {
 		VOWDRV_DEBUG("%s()check Ap dump parameter fail\n", __func__);
 		return false;
 	}
@@ -1471,8 +1488,7 @@ static bool vow_service_SetApAddr(unsigned long arg)
 	else
 		vow_vbuf_length = VOW_VBUF_LENGTH * 2;
 
-	if (copy_from_user((void *)(&vow_info[0]), (const void __user *)(arg),
-			   sizeof(vow_info))) {
+	if (vow_get_words(&vow_info, arg, sizeof(vow_info))) {
 		VOWDRV_DEBUG("vow check parameter fail\n");
 		return false;
 	}
@@ -1503,8 +1519,7 @@ static bool vow_service_SetVBufAddr(unsigned long arg)
 	unsigned long vow_info[MAX_VOW_INFO_LEN];
 	unsigned int vow_vbuf_length = 0;
 
-	if (copy_from_user((void *)(&vow_info[0]), (const void __user *)(arg),
-			   sizeof(vowserv.vow_info_apuser))) {
+	if (vow_get_words(&vow_info, arg, sizeof(vow_info))) {
 		VOWDRV_DEBUG("vow check parameter fail\n");
 		return false;
 	}
@@ -2066,9 +2081,7 @@ static bool vow_service_get_scp_recover(unsigned long arg)
 	struct vow_scp_recover_info_t scp_recover_temp;
 	int ret = 0;
 
-	if (copy_from_user((void *)&scp_recover_temp,
-			   (const void __user *)arg,
-			   sizeof(struct vow_scp_recover_info_t))) {
+	if (vow_get_words(&scp_recover_temp, arg, sizeof(scp_recover_temp))) {
 		VOWDRV_DEBUG("%s(), copy_from_user fail", __func__);
 		return false;
 	}
@@ -3022,16 +3035,26 @@ static long VowDrv_ioctl(struct file *fp, unsigned int cmd, unsigned long arg_da
 		VOW_ASSERT(timeout != VOW_RECOVERY_WAIT);
 	}
 
-	if (copy_from_user((void *)(&arg_info), (const void __user *)(arg_data),
-			   sizeof(struct vow_ioctl_arg_info_t))) {
-		VOWDRV_DEBUG("vow check ioctl fail\n");
-		return -EFAULT;
+#ifdef CAMELLIA_VOW_LEGACY32
+	/* MT6833 uses direct scalars or a descriptor pointer, not the
+	 * newer two-word envelope. Keep the native ABI unchanged.
+	 */
+	if (in_compat_syscall()) {
+		arg = (u32)arg_data;
+	} else
+#endif
+	{
+		if (copy_from_user((void *)(&arg_info), (const void __user *)(arg_data),
+				   sizeof(struct vow_ioctl_arg_info_t))) {
+			VOWDRV_DEBUG("vow check ioctl fail\n");
+			return -EFAULT;
+		}
+		if (arg_info.magic_number != MAGIC_IOCTL_NUMBER) {
+			VOWDRV_DEBUG("vow check ioctl magic fail\n");
+			return -EFAULT;
+		}
+		arg = arg_info.return_data;
 	}
-	if (arg_info.magic_number != MAGIC_IOCTL_NUMBER) {
-		VOWDRV_DEBUG("vow check ioctl magic fail\n");
-		return -EFAULT;
-	}
-	arg = arg_info.return_data;
 	//VOWDRV_DEBUG("%s(), cmd = %u, arg = %lu\n", __func__, cmd, arg);
 	switch ((unsigned int)cmd) {
 	case VOW_SET_CONTROL:
@@ -3251,11 +3274,8 @@ static long VowDrv_ioctl(struct file *fp, unsigned int cmd, unsigned long arg_da
 		struct vow_engine_info_t engine_ver_temp;
 		unsigned int length = VOW_ENGINE_INFO_LENGTH_BYTE;
 
-		if (copy_from_user((void *)&engine_ver_temp,
-				 (const void __user *)arg,
-				 sizeof(struct vow_engine_info_t))) {
-			VOWDRV_DEBUG("%s(), copy_from_user fail", __func__);
-		}
+		if (vow_get_words(&engine_ver_temp, arg, sizeof(engine_ver_temp)))
+			return -EFAULT;
 		if (engine_ver_temp.data_addr == 0 ||
 			engine_ver_temp.return_size_addr == 0) {
 			VOWDRV_DEBUG("%s(), copy_from_user fail 2", __func__);
@@ -3300,11 +3320,9 @@ static long VowDrv_ioctl(struct file *fp, unsigned int cmd, unsigned long arg_da
 		struct vow_payloaddump_info_t payload = {};
 		unsigned int buffer_bound = 0;
 
-		if (copy_from_user((void *)&payload,
-				 (const void __user *)arg,
-				 sizeof(struct vow_payloaddump_info_t))) {
+		if (vow_get_words(&payload, arg, sizeof(payload))) {
 			VOWDRV_DEBUG("vow copy payloaddump_info fail\n");
-			return false;
+			return -EFAULT;
 		}
 		/* add return condition */
 		if (dual_ch_transfer == true) {
@@ -3380,6 +3398,9 @@ static long VowDrv_ioctl(struct file *fp, unsigned int cmd, unsigned long arg_da
 }
 
 #if IS_ENABLED(CONFIG_COMPAT)
+#ifdef CAMELLIA_VOW_LEGACY32
+#define VowDrv_compat_ioctl VowDrv_ioctl
+#else
 static long VowDrv_compat_ioctl(struct file *fp,
 				unsigned int cmd,
 				unsigned long arg)
@@ -3514,6 +3535,7 @@ static long VowDrv_compat_ioctl(struct file *fp,
 	/* VOWDRV_DEBUG("--VowDrv_compat_ioctl\n"); */
 	return ret;
 }
+#endif /* CAMELLIA_VOW_LEGACY32 */
 #endif
 
 static ssize_t VowDrv_write(struct file *fp,
