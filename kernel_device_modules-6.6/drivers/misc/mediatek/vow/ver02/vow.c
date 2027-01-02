@@ -2512,11 +2512,16 @@ static bool VowDrv_SetFlag(int type, unsigned int set)
 
 static bool VowDrv_SetSpeakerNumber(void)
 {
+#ifdef CAMELLIA_VOW_LEGACY32
+	/* The MT6833 firmware has no separate speaker count flag. */
+	return true;
+#else
 	bool ret = false;
 
 	ret = VowDrv_SetFlag(VOW_FLAG_SPEAKER_NUMBER, vowserv.vow_speaker_number);
 
 	return ret;
+#endif
 }
 
 static bool VowDrv_SetProviderType(unsigned int type)
@@ -2537,6 +2542,19 @@ static bool VowDrv_SetProviderType(unsigned int type)
 
 static bool VowDrv_CheckProviderType(unsigned int type, bool enable)
 {
+#ifdef CAMELLIA_VOW_LEGACY32
+	/* camellian-t-oss uses MTKIF in bits 0..3 and mono/stereo in bit 4.
+	 * Flag 7 carries this value unchanged to the MT6833 firmware.
+	 */
+	unsigned int mtkif = type & 0x0f;
+	unsigned int channel = type >> 4;
+
+	if (mtkif > 3 || channel >= VOW_CH_MAX || (enable && !mtkif)) {
+		VOWDRV_DEBUG("invalid MT6833 MTKIF setting 0x%x\n", type);
+		return false;
+	}
+	return true;
+#else
 	unsigned int provider_id = type & 0x0F;
 	unsigned int ch_num = (type >> 4) & 0x0F;
 	unsigned int scp_dmic_ch_sel = (type >> 13) & 0x7;
@@ -2588,6 +2606,7 @@ static bool VowDrv_CheckProviderType(unsigned int type, bool enable)
 		return false;
 	}
 	return true;
+#endif
 }
 
 static ssize_t VowDrv_GetPhase1Debug(struct device *kobj,
@@ -3286,10 +3305,15 @@ static long VowDrv_ioctl(struct file *fp, unsigned int cmd, unsigned long arg_da
 			pr_debug("VOW_RECOG_DISABLE fail");
 			break;
 		}
+#ifdef CAMELLIA_VOW_LEGACY32
+		VowDrv_SetProviderType((unsigned int)arg);
+#endif
 		VowDrv_EnableHW(0);
 		VowDrv_ChangeStatus();
 		vow_service_Disable();
+#ifndef CAMELLIA_VOW_LEGACY32
 		VowDrv_SetProviderType((unsigned int)arg);
+#endif
 		vow_service_getScpRecover();
 		pr_debug("-VOW_RECOG_DISABLE(0x%lx)-", arg);
 		break;
